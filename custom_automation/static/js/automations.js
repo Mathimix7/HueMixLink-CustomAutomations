@@ -113,20 +113,33 @@
             { value: 'turn_off',   label: 'Turn OFF',   backendType: 'turn_off_room' },
             { value: 'brightness', label: 'Set brightness', backendType: 'set_light_brightness' },
             { value: 'scene',      label: 'Activate scene', backendType: 'call_scene' },
+            { value: 'alert',      label: 'Alert (breathe)', backendType: 'alert' },
+            { value: 'signaling',  label: 'Signaling',  backendType: 'signaling' },
         ],
         light: [
             { value: 'turn_on',    label: 'Turn ON',    backendType: 'set_light_on' },
             { value: 'turn_off',   label: 'Turn OFF',   backendType: 'set_light_off' },
             { value: 'brightness', label: 'Set brightness', backendType: 'set_light_brightness' },
             { value: 'color_temp', label: 'Set color temp', backendType: 'set_light_color' },
+            { value: 'alert',      label: 'Alert (breathe)', backendType: 'alert' },
+            { value: 'signaling',  label: 'Signaling',  backendType: 'signaling' },
         ],
         zone: [
             { value: 'turn_on',    label: 'Turn ON',    backendType: 'turn_on_room' },
             { value: 'turn_off',   label: 'Turn OFF',   backendType: 'turn_off_room' },
             { value: 'brightness', label: 'Set brightness', backendType: 'set_light_brightness' },
             { value: 'scene',      label: 'Activate scene', backendType: 'call_scene' },
+            { value: 'alert',      label: 'Alert (breathe)', backendType: 'alert' },
+            { value: 'signaling',  label: 'Signaling',  backendType: 'signaling' },
         ],
     };
+
+    var SIGNAL_OPTIONS = [
+        { value: 'no_signal',    label: 'No signal (stop)' },
+        { value: 'on_off',       label: 'On/Off' },
+        { value: 'on_off_color', label: 'On/Off color' },
+        { value: 'alternating',  label: 'Alternating' },
+    ];
 
     var ATTR_LABELS = { on: 'On', off: 'Off', brightness: 'Brightness', scene: 'Scene', color: 'Color' };
     var MAX_COND_DEPTH = 3;
@@ -1385,6 +1398,15 @@
             result._category = action.group_type === 'zone' ? 'zone' : 'room';
             result._action = 'scene';
             result._entity = action.group_id || '';
+        } else if (t === 'alert' || t === 'signaling') {
+            if (action.group_id) {
+                result._category = action.group_type === 'zone' ? 'zone' : 'room';
+                result._entity = action.group_id;
+            } else {
+                result._category = 'light';
+                result._entity = action.target_id || '';
+            }
+            result._action = t;
         } else if (t === 'delay') {
             result._category = 'delay';
             result._action = 'delay';
@@ -1526,6 +1548,88 @@
                     var groupId = entityEl ? entityEl.value : '';
                     populateSceneSelect(sel, sval, groupId);
                 }
+            } else if (action === 'alert') {
+                var aVal = 'breathe';
+                if (data && data.type === 'alert' && data.alert_action) aVal = data.alert_action;
+                extraWrap.innerHTML = '<div class="flex items-center gap-3 mt-2">' +
+                    '<label class="text-sm text-gray-600">Alert:</label>' +
+                    '<select class="act-alert-action border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500">' +
+                    '<option value="breathe"' + (aVal === 'breathe' ? ' selected' : '') + '>Breathe (flash ~15s)</option>' +
+                    '</select></div>';
+            } else if (action === 'signaling') {
+                var sigVal = 'no_signal';
+                var durVal = 1000;
+                var storedColors = [];
+                if (data && data.type === 'signaling') {
+                    if (data.signal) sigVal = data.signal;
+                    if (data.duration !== undefined && data.duration !== null) durVal = data.duration;
+                    if (durVal < 1000) durVal = 1000;  // sub-second durations never activate
+                    (data.colors || []).forEach(function(c) {
+                        var pt = c && c.xy ? c.xy : c;
+                        if (pt && pt.x !== undefined && pt.y !== undefined) {
+                            storedColors.push({ x: pt.x, y: pt.y });
+                        }
+                    });
+                }
+                var sigOpts = '';
+                SIGNAL_OPTIONS.forEach(function(o) {
+                    sigOpts += '<option value="' + o.value + '"' + (sigVal === o.value ? ' selected' : '') + '>' + esc(o.label) + '</option>';
+                });
+                var numCls = 'border border-gray-300 rounded-lg px-2 py-2 text-sm w-24 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500';
+                function colorRowHtml(idx, c) {
+                    var lbl = (idx === 0) ? 'Color:' : ('Color ' + (idx + 1) + ':');
+                    return '<div class="act-signal-color flex items-center gap-2" data-color-idx="' + idx + '">' +
+                        '<span class="text-sm text-gray-600">' + lbl + '</span>' +
+                        '<label class="text-xs text-gray-500">x</label>' +
+                        '<input type="number" class="act-sig-x ' + numCls + '" min="0" max="1" step="0.001" value="' + esc(c.x) + '">' +
+                        '<label class="text-xs text-gray-500">y</label>' +
+                        '<input type="number" class="act-sig-y ' + numCls + '" min="0" max="1" step="0.001" value="' + esc(c.y) + '">' +
+                        '</div>';
+                }
+                extraWrap.innerHTML =
+                    '<div class="flex items-center gap-3 mt-2 flex-wrap">' +
+                    '<label class="text-sm text-gray-600">Signal:</label>' +
+                    '<select class="act-signal border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500">' + sigOpts + '</select>' +
+                    '<label class="text-sm text-gray-600">Duration:</label>' +
+                    '<input type="number" class="act-signal-duration border border-gray-300 rounded-lg px-3 py-2 text-sm w-28 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" min="1000" max="65534000" step="1000" value="' + esc(durVal) + '">' +
+                    '<span class="text-sm text-gray-500">ms</span>' +
+                    '</div>' +
+                    '<div class="act-signal-colors mt-2 flex flex-col gap-2"></div>';
+                var sigSel = extraWrap.querySelector('.act-signal');
+                var colorsWrap = extraWrap.querySelector('.act-signal-colors');
+                // The bridge demands an exact color count per signal:
+                // none for no_signal/on_off, 1 for on_off_color, 2 for alternating.
+                function colorsNeeded(sig) {
+                    if (sig === 'on_off_color') return 1;
+                    if (sig === 'alternating') return 2;
+                    return 0;
+                }
+                var currentColors = storedColors.slice();
+                function renderColorRows() {
+                    var n = colorsNeeded(sigSel ? sigSel.value : 'no_signal');
+                    if (!colorsWrap) return;
+                    var html = '';
+                    for (var i = 0; i < n; i++) {
+                        html += colorRowHtml(i, currentColors[i] || { x: '', y: '' });
+                    }
+                    colorsWrap.innerHTML = html;
+                }
+                function rememberColorRows() {
+                    var rows = colorsWrap ? colorsWrap.querySelectorAll('.act-signal-color') : [];
+                    if (!rows.length) return;
+                    var seen = [];
+                    rows.forEach(function(r) {
+                        var xe = r.querySelector('.act-sig-x');
+                        var ye = r.querySelector('.act-sig-y');
+                        seen.push({ x: xe ? xe.value : '', y: ye ? ye.value : '' });
+                    });
+                    currentColors = seen;
+                }
+                if (sigSel) sigSel.addEventListener('change', function() {
+                    rememberColorRows();
+                    renderColorRows();
+                });
+                renderColorRows();
             }
         }
     };
@@ -1598,6 +1702,32 @@
                     var ctEl = row.querySelector('.act-ct');
                     act.ct = ctEl ? parseInt(ctEl.value, 10) : 300;
                 }
+            }
+            if (backendType === 'alert') {
+                var alertEl = row.querySelector('.act-alert-action');
+                act.alert_action = alertEl ? alertEl.value : 'breathe';
+            } else if (backendType === 'signaling') {
+                var sigEl = row.querySelector('.act-signal');
+                act.signal = sigEl ? sigEl.value : 'no_signal';
+                var durEl = row.querySelector('.act-signal-duration');
+                var durMs = durEl ? parseInt(durEl.value, 10) : 1000;
+                // Bridge ignores sub-second durations (they round to nothing) — min 1s
+                if (isNaN(durMs) || durMs < 1000) durMs = 1000;
+                if (durMs > 65534000) durMs = 65534000;
+                act.duration = durMs;
+                var colors = [];
+                if (act.signal === 'on_off_color' || act.signal === 'alternating') {
+                    row.querySelectorAll('.act-signal-color').forEach(function(crow) {
+                        var xe = crow.querySelector('.act-sig-x');
+                        var ye = crow.querySelector('.act-sig-y');
+                        if (!xe || !ye || xe.value === '' || ye.value === '') return;
+                        var cx = parseFloat(xe.value);
+                        var cy = parseFloat(ye.value);
+                        if (isNaN(cx) || isNaN(cy)) return;
+                        colors.push({ x: cx, y: cy });
+                    });
+                }
+                if (colors.length) act.colors = colors.slice(0, 2);
             }
             out.push(act);
         });

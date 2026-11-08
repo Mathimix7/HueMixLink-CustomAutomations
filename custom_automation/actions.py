@@ -287,6 +287,188 @@ class ActionExecutor:
             logger.error(f"Failed to turn on {group_type} {group_id}: {e}")
             return False
 
+    # Hue alert/signaling limits (CLIP v2), verified against the bridge:
+    #   - duration is ALWAYS required, even for no_signal (value ignored there)
+    #   - colors must be absent for no_signal/on_off
+    #   - on_off_color needs exactly 1 color, alternating needs exactly 2
+    #   - any deviation is rejected with "invalid attribute value (.signaling)"
+    SIGNAL_VALUES = ('no_signal', 'on_off', 'on_off_color', 'alternating')
+    SIGNAL_COLOR_COUNT = {'no_signal': 0, 'on_off': 0, 'on_off_color': 1, 'alternating': 2}
+    MIN_SIGNAL_DURATION_MS = 1000  # sub-second values are accepted but never activate
+    MAX_SIGNAL_DURATION_MS = 65534000  # 18h12m14s, step size 1 second
+
+    def _exec_alert(self, action: Action, event_data=None) -> bool:
+        """Put a light (or every light in a room/zone) into a Hue alert."""
+        if not self._hue:
+            return False
+        group_id, group_type = self._resolve_group(action, event_data)
+        alert_action = action.alert_action or 'breathe'
+        payload = {'alert': {'action': alert_action}}
+        if group_id:
+            label = f"{group_type} {group_id}"
+
+            # Room/zone: one PUT to the grouped_light so every member light
+            # starts simultaneously (per-light PUTs run sequentially and are
+            # visibly out of sync).
+            gl_id = self._resolve_grouped_light_id(group_id, group_type)
+            if gl_id:
+                origin_key = f"group:{group_id}:alert"
+                self.mark_origin(origin_key)
+                try:
+                    self._hue._put_resource('grouped_light', gl_id, payload)
+                    logger.info(f"Alert '{alert_action}' sent to {label} (grouped_light {gl_id})")
+                    return True
+                except Exception as e:
+                    logger.warning(f"Grouped_light alert failed for {label}, falling back to per-light: {e}")
+
+            targets = self._lights_in_group(group_id, group_type)
+            if not targets:
+                logger.error(f"No lights resolved for {label}")
+                return False
+        else:
+            light_id = self._resolve_light_id(action, event_data)
+            if not light_id or not self._hue:
+                return False
+            targets = [light_id]
+            label = f"light {light_id}"
+
+        ok = True
+        for light_id in targets:
+            origin_key = f"light:{light_id}:alert"
+            self.mark_origin(origin_key)
+            try:
+                self._hue.set_light(light_id, payload)
+                logger.info(f"Alert '{alert_action}' sent to {label} ({light_id})")
+            except Exception as e:
+                logger.error(f"Failed alert on light {light_id}: {e}")
+                ok = False
+        return ok
+
+    def _exec_signaling(self, action: Action, event_data=None) -> bool:
+        """Start a Hue signaling pattern on a light or room/zone."""
+        if not self._hue:
+            return False
+        signal = action.signal or 'no_signal'
+        if signal not in self.SIGNAL_VALUES:
+            logger.warning(f"Invalid signal value: {signal}")
+            return False
+
+        if action.duration is None:
+            logger.error("Signaling requires a duration (ms) — the bridge rejects payloads without it")
+            return False
+        duration = int(action.duration)
+        if duration < self.MIN_SIGNAL_DURATION_MS:
+            # Sub-second durations are accepted by the bridge but never
+            # visibly activate on the light — clamp to 1 second.
+            duration = self.MIN_SIGNAL_DURATION_MS
+        if duration > self.MAX_SIGNAL_DURATION_MS:
+            duration = self.MAX_SIGNAL_DURATION_MS
+        # Bridge requires duration on every signal (ignored for no_signal)
+        signaling: Dict[str, Any] = {'signal': signal, 'duration': duration}
+
+        # Colors: exact count required per signal, or none at all
+        needed = self.SIGNAL_COLOR_COUNT[signal]
+        if needed:
+            provided = action.colors or []
+            picked = []
+            for c in provided[:needed]:
+                try:
+                    # Accept both the Hue API shape {"xy": {x, y}} and flat {x, y}
+                    pt = c.get('xy') if isinstance(c.get('xy'), dict) else c
+                    picked.append({'xy': {'x': float(pt['x']), 'y': float(pt['y'])}})
+                except (KeyError, TypeError, ValueError, AttributeError):
+                    continue
+            if len(picked) < needed:
+                logger.error(
+                    f"Signaling '{signal}' needs exactly {needed} color(s), "
+                    f"got {len(picked)} — not sending (the bridge rejects this)"
+                )
+                return False
+            signaling['colors'] = picked
+        payload = {'signaling': signaling}
+
+        group_id, group_type = self._resolve_group(action, event_data)
+        if group_id:
+            label = f"{group_type} {group_id}"
+
+            # Room/zone: one PUT to the grouped_light so every member light
+            # starts the pattern simultaneously (sequential per-light PUTs
+            # drift visibly). Verified against the bridge: grouped_light
+            # accepts all 4 signals with the same per-signal color counts.
+            gl_id = self._resolve_grouped_light_id(group_id, group_type)
+            if gl_id:
+                origin_key = f"group:{group_id}:signaling"
+                self.mark_origin(origin_key)
+                try:
+                    self._hue._put_resource('grouped_light', gl_id, payload)
+                    logger.info(f"Signaling '{signal}' ({duration}ms) sent to {label} (grouped_light {gl_id})")
+                    return True
+                except Exception as e:
+                    logger.warning(f"Grouped_light signaling failed for {label}, falling back to per-light: {e}")
+
+            targets = self._lights_in_group(group_id, group_type)
+            if not targets:
+                logger.error(f"No lights resolved for {label}")
+                return False
+        else:
+            light_id = self._resolve_light_id(action, event_data)
+            if not light_id or not self._hue:
+                return False
+            targets = [light_id]
+            label = f"light {light_id}"
+
+        ok = True
+        for light_id in targets:
+            origin_key = f"light:{light_id}:signaling"
+            self.mark_origin(origin_key)
+            try:
+                self._hue.set_light(light_id, payload)
+                logger.info(f"Signaling '{signal}' ({duration}ms) sent to {label} ({light_id})")
+            except Exception as e:
+                logger.error(f"Failed signaling on light {light_id}: {e}")
+                ok = False
+        return ok
+
+    def _lights_in_group(self, group_id: str, group_type: str = 'room') -> list:
+        """Member light ids of a room/zone (state manager first, Hue API fallback)."""
+        if self._hue_state_manager:
+            try:
+                state = (self._hue_state_manager.get_zone_state(group_id)
+                         if group_type == 'zone'
+                         else self._hue_state_manager.get_room_state(group_id))
+                if state:
+                    lights = state.get('lights') or []
+                    if lights:
+                        return list(lights)
+            except Exception as e:
+                logger.warning(f"Failed to read {group_type} {group_id} lights from state: {e}")
+
+        if not self._hue:
+            return []
+        try:
+            group = self._hue.get_group(group_id, group_type)
+            lights = []
+            for m in (group.get('children') or []):
+                rid, rtype = m.get('rid'), m.get('rtype')
+                if not rid:
+                    continue
+                if rtype == 'light':
+                    lights.append(rid)
+                elif rtype == 'device':
+                    # Room children are devices; resolve each device's light service
+                    try:
+                        dev = self._hue.get_device(rid)
+                        for svc in (dev.get('services') or []):
+                            if svc.get('rtype') == 'light' and svc.get('rid'):
+                                lights.append(svc.get('rid'))
+                                break
+                    except Exception as e:
+                        logger.warning(f"Failed to resolve lights for device {rid}: {e}")
+            return lights
+        except Exception as e:
+            logger.error(f"Failed to resolve lights for {group_type} {group_id}: {e}")
+        return []
+
     def _exec_delay(self, action: Action, event_data=None) -> bool:
         seconds = action.seconds or 0
         if seconds > 0:

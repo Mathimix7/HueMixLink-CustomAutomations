@@ -104,7 +104,7 @@ class Condition:
 @dataclass
 class Action:
     """An action to execute when a branch fires."""
-    type: str  # set_light_brightness, set_light_on, set_light_off, set_light_color, call_scene, turn_off_room, turn_on_room, delay, log_message
+    type: str  # set_light_brightness, set_light_on, set_light_off, set_light_color, call_scene, turn_off_room, turn_on_room, delay, log_message, alert, signaling
     target_id: Optional[str] = None
     target_type: Optional[str] = None  # light, room, zone
     brightness: Optional[float] = None
@@ -117,11 +117,18 @@ class Action:
     xy: Optional[Dict[str, float]] = None  # {x, y}
     ct: Optional[int] = None  # color temperature in mired
     on: Optional[bool] = None  # for set_light_on/off
+    # alert action: Hue v2 alert.action (the bridge advertises 'breathe')
+    alert_action: Optional[str] = None
+    # signaling action: signal name, duration in ms, and up to 2 xy colors
+    signal: Optional[str] = None  # no_signal, on_off, on_off_color, alternating
+    duration: Optional[int] = None  # signaling duration in ms (max 65534000, 1s steps)
+    colors: Optional[List[Dict[str, float]]] = None  # [{x, y}, ...] max 2
 
     def to_dict(self) -> Dict[str, Any]:
         d: Dict[str, Any] = {'type': self.type}
         for k in ('target_id', 'target_type', 'brightness', 'force', 'scene_id',
-                   'group_id', 'group_type', 'seconds', 'message', 'on'):
+                   'group_id', 'group_type', 'seconds', 'message', 'on',
+                   'alert_action', 'signal', 'duration'):
             v = getattr(self, k)
             if v is not None:
                 d[k] = v
@@ -129,10 +136,15 @@ class Action:
             d['xy'] = dict(self.xy)
         if self.ct is not None:
             d['ct'] = self.ct
+        if self.colors is not None:
+            d['colors'] = [dict(c) for c in self.colors]
         return d
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> Action:
+        colors = data.get('colors')
+        if colors is not None and not isinstance(colors, list):
+            colors = None
         return cls(
             type=str(data.get('type', '')),
             target_id=data.get('target_id'),
@@ -147,6 +159,10 @@ class Action:
             xy=data.get('xy'),
             ct=data.get('ct'),
             on=data.get('on'),
+            alert_action=data.get('alert_action'),
+            signal=data.get('signal'),
+            duration=data.get('duration'),
+            colors=colors,
         )
 
 

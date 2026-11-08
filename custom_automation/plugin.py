@@ -320,12 +320,61 @@ class CustomAutomationPlugin:
             actions = b.get('actions')
             if not isinstance(actions, list) or not actions:
                 return f'branches[{i}] must include at least one action'
+            for j, a in enumerate(actions):
+                if not isinstance(a, dict):
+                    return f'branches[{i}].actions[{j}] must be an object'
+                err = self._validate_action(a, i, j)
+                if err:
+                    return err
             if kind == 'else' and i != len(branches) - 1:
                 return 'else branch must be last'
             if i == 0 and kind != 'if':
                 return 'first branch must be kind "if"'
             if kind == 'else' and i != 0 and branches[i - 1].get('kind') == 'else':
                 return 'only one else branch is allowed'
+        return None
+
+    def _validate_action(self, a: Dict[str, Any], branch_idx: int, action_idx: int) -> Optional[str]:
+        """Validate one action object. Returns error string or None."""
+        atype = str(a.get('type', '') or '')
+        path = f'branches[{branch_idx}].actions[{action_idx}]'
+
+        if atype == 'alert':
+            aa = a.get('alert_action')
+            if aa is not None and aa not in ('breathe',):
+                return f'{path}.alert_action must be "breathe"'
+        elif atype == 'signaling':
+            signal = a.get('signal')
+            if signal is None:
+                signal = 'no_signal'
+            if signal not in ('no_signal', 'on_off', 'on_off_color', 'alternating'):
+                return f'{path}.signal must be no_signal, on_off, on_off_color, or alternating'
+            # Bridge requires duration on every signal, even no_signal
+            duration = a.get('duration')
+            if duration is None:
+                return f'{path}.duration is required for signaling'
+            if not isinstance(duration, (int, float)) or isinstance(duration, bool):
+                return f'{path}.duration must be a number (ms)'
+            if duration < 1000 or duration > 65534000:
+                return f'{path}.duration must be between 1000 and 65534000 ms'
+            # Colors: exact count per signal (0 / 0 / 1 / 2) — the bridge
+            # rejects any other combination with "invalid attribute value".
+            needed = {'no_signal': 0, 'on_off': 0, 'on_off_color': 1, 'alternating': 2}[signal]
+            colors = a.get('colors') or []
+            if not isinstance(colors, list):
+                return f'{path}.colors must be an array'
+            if len(colors) != needed:
+                if needed == 0:
+                    return f'{path}.colors are not allowed for signal "{signal}"'
+                return f'{path}.colors must contain exactly {needed} color(s) for signal "{signal}"'
+            for c in colors:
+                if not isinstance(c, dict):
+                    return f'{path}.colors entries must be objects'
+                pt = c.get('xy') if isinstance(c.get('xy'), dict) else c
+                for axis in ('x', 'y'):
+                    v = pt.get(axis)
+                    if not isinstance(v, (int, float)) or isinstance(v, bool) or not (0 <= v <= 1):
+                        return f'{path}.colors[].{axis} must be a number between 0 and 1'
         return None
 
     def api_delete_rule(self, rule_id):
