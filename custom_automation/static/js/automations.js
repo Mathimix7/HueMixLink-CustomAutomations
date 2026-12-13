@@ -282,7 +282,7 @@
     // ===== TRIGGERS (multi, OR) =====
 
     function buildTriggerTypeSelect(id, selected) {
-        var html = '<select class="trig-type border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-amber-500 focus:border-amber-500" onchange="window._onTrigTypeChange(\'' + id + '\')">';
+        var html = '<select class="trig-type w-full sm:w-auto max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-amber-500 focus:border-amber-500" onchange="window._onTrigTypeChange(\'' + id + '\')">';
         html += '<option value="">Select event type...</option>';
         TRIGGER_TYPE_OPTIONS.forEach(function(g) {
             html += '<optgroup label="' + esc(g.group) + '">';
@@ -341,7 +341,7 @@
                     html += '</select>';
                 } else if (f.type === 'time') {
                     var val = (cfg[f.key] || (data && data[f.key]) || f.defaultValue || '07:00');
-                    html += '<input type="time" class="trig-extra trig-extra-' + f.key + ' w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-amber-500 focus:border-amber-500" data-key="' + f.key + '" value="' + esc(val) + '">';
+                    html += '<div class="min-w-0 overflow-hidden"><input type="time" class="trig-extra trig-extra-' + f.key + ' w-full min-w-0 max-w-full box-border bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-amber-500 focus:border-amber-500" data-key="' + f.key + '" value="' + esc(val) + '"></div>';
                 } else if (f.type === 'day_checkboxes') {
                     html += '<div class="trig-days mt-1"></div>';
                 }
@@ -837,13 +837,13 @@
         var type = (data && data.type) || '';
         var html = '<div class="flex items-start gap-2">' +
             dragHandleHtml() +
-            '<div class="flex-1">' +
+            '<div class="flex-1 min-w-0">' +
             '<div class="flex gap-2 items-center mb-2 flex-wrap">' +
             buildTriggerTypeSelect(id, type) +
             '</div>' +
-            '<div class="trig-config"></div>' +
+            '<div class="trig-config min-w-0"></div>' +
             '</div>' +
-            '<button onclick="window._removeTrigger(\'' + id + '\')" class="mt-1 p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Remove trigger"><i class="fas fa-times"></i></button>' +
+            '<button onclick="window._removeTrigger(\'' + id + '\')" class="mt-1 p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors shrink-0" title="Remove trigger"><i class="fas fa-times"></i></button>' +
             '</div>';
         row.innerHTML = html;
         list.appendChild(row);
@@ -966,7 +966,7 @@
         if (!catDef || !catDef.targetCategory) return '';
         var items = targets[catDef.targetCategory] || [];
         var key = (catDef.targetCategory === 'motion_sensors' || catDef.targetCategory === 'door_sensors') ? 'mac' : 'id';
-        var html = '<select class="cond-target border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" onchange="window._onCondEntityChange(\'' + id + '\')">';
+        var html = '<select class="cond-target w-full sm:w-auto max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" onchange="window._onCondEntityChange(\'' + id + '\')">';
         html += '<option value="">Select ' + esc(catDef.label.toLowerCase()) + '...</option>';
         items.forEach(function(item) {
             var sel = (String(item[key]) === String(selectedValue || '')) ? ' selected' : '';
@@ -990,19 +990,19 @@
             catOptions += '<option value="' + k + '"' + sel + '>' + esc(c.label) + '</option>';
         });
         var html =
-            '<div class="flex gap-2 items-center">' +
+            '<div class="flex gap-2 items-start sm:items-center">' +
             dragHandleHtml() +
-            '<div class="flex gap-2 items-center flex-wrap flex-1">' +
-            '<select class="cond-cat border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" onchange="window._onCondCatChange(\'' + id + '\')">' +
+            '<div class="flex gap-2 items-center flex-wrap flex-1 min-w-0">' +
+            '<select class="cond-cat w-full sm:w-auto max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" onchange="window._onCondCatChange(\'' + id + '\')">' +
             catOptions + '</select>' +
-            '<div class="cond-entity-wrap"></div>' +
+            '<div class="cond-entity-wrap w-full sm:w-auto min-w-0 empty:hidden"></div>' +
             '<span class="text-gray-400 text-sm">where</span>' +
-            '<div class="cond-props-wrap flex-1"></div>' +
+            '<div class="cond-props-wrap w-full sm:w-auto sm:flex-1 min-w-0 empty:hidden"></div>' +
             '</div>' +
-            '<button onclick="window._removeConditionNode(\'' + id + '\')" class="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Remove condition"><i class="fas fa-times"></i></button>' +
+            '<button onclick="window._removeConditionNode(\'' + id + '\')" class="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors shrink-0" title="Remove condition"><i class="fas fa-times"></i></button>' +
             '</div>' +
-            '<div class="pl-7 mt-2">' +
-            '<div class="cond-detail-wrap"></div>' +
+            '<div class="pl-0 sm:pl-7 mt-2">' +
+            '<div class="cond-detail-wrap min-w-0"></div>' +
             '</div>';
         row.innerHTML = html;
         container.appendChild(row);
@@ -1040,11 +1040,11 @@
             '<i class="fas fa-chevron-down chevron text-xs"></i>' +
             '<select class="grp-mode border border-gray-300 rounded-lg px-2 py-1 text-xs focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" onclick="event.stopPropagation()" onchange="window._onGroupModeChange(\'' + id + '\')">' +
             modeOptions + '</select>' +
-            '<span class="text-xs text-indigo-700 font-medium grp-hint flex-1 truncate"></span>' +
-            '<button onclick="event.stopPropagation(); window._removeConditionNode(\'' + id + '\')" class="p-1 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Remove group"><i class="fas fa-times"></i></button>' +
+            '<span class="text-xs text-indigo-700 font-medium grp-hint flex-1 min-w-0 truncate"></span>' +
+            '<button onclick="event.stopPropagation(); window._removeConditionNode(\'' + id + '\')" class="p-1 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors shrink-0" title="Remove group"><i class="fas fa-times"></i></button>' +
             '</div>' +
             '<div class="group-body space-y-2" data-sortable-list="1"></div>' +
-            '<div class="mt-2 flex gap-2 px-2 pb-2 group-actions">' +
+            '<div class="mt-2 flex flex-wrap gap-2 px-2 pb-2 group-actions">' +
             '<button onclick="window._addGroupChild(\'' + id + '\', \'leaf\')" class="btn-add-in-group px-2.5 py-1 bg-indigo-500 text-white text-xs font-medium rounded-md hover:bg-indigo-600 transition-colors"><i class="fas fa-plus mr-1"></i>Add condition</button>' +
             '<button onclick="window._addGroupChild(\'' + id + '\', \'group\')" class="btn-add-in-group px-2.5 py-1 bg-indigo-400 text-white text-xs font-medium rounded-md hover:bg-indigo-500 transition-colors"><i class="fas fa-layer-group mr-1"></i>Add group</button>' +
             '</div>';
@@ -1201,7 +1201,7 @@
         var props2 = COND_PROPERTIES[cat];
         if (!props2) return;
         var restoredProp = restored ? (restored._property || '') : '';
-        var html = '<select class="cond-prop border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" onchange="window._onCondPropChange(\'' + id + '\')">';
+        var html = '<select class="cond-prop w-full sm:w-auto max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" onchange="window._onCondPropChange(\'' + id + '\')">';
         html += '<option value="">Select property...</option>';
         Object.keys(props2).forEach(function(k) {
             var sel = (restoredProp === k) ? ' selected' : '';
@@ -1224,7 +1224,7 @@
         var restoredPropValue = restored ? (restored._propValue || '') : '';
         var html = '';
         if (propDef.type === 'select') {
-            html += '<select class="cond-value border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">';
+            html += '<select class="cond-value w-full sm:w-auto max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">';
             propDef.options.forEach(function(o) {
                 var sel = (restoredPropValue === o.value) ? ' selected' : '';
                 html += '<option value="' + esc(o.value) + '"' + sel + '>' + esc(o.label) + '</option>';
@@ -1234,8 +1234,8 @@
             var parts = restoredPropValue.split('|');
             var op = parts[0] || '>=';
             var val = parts[1] || '50';
-            html += '<div class="flex items-center gap-2">' +
-                '<select class="cond-comp-op border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">' +
+            html += '<div class="flex items-center gap-2 flex-wrap">' +
+                '<select class="cond-comp-op max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">' +
                 '<option value=">="' + (op === '>=' ? ' selected' : '') + '>&ge;</option>' +
                 '<option value="<="' + (op === '<=' ? ' selected' : '') + '>&le;</option>' +
                 '<option value=">"' + (op === '>' ? ' selected' : '') + '>&gt;</option>' +
@@ -1248,15 +1248,15 @@
             var tparts = restoredPropValue.split('|');
             var start = tparts[0] || '07:00';
             var end = tparts[1] || '23:00';
-            html += '<div class="flex items-center gap-2">' +
-                '<input type="time" class="cond-time-start border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" value="' + esc(start) + '">' +
+            html += '<div class="flex items-center gap-2 flex-wrap">' +
+                '<input type="time" class="cond-time-start min-w-0 max-w-full box-border bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" value="' + esc(start) + '">' +
                 '<span class="text-sm text-gray-500">to</span>' +
-                '<input type="time" class="cond-time-end border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" value="' + esc(end) + '">' +
+                '<input type="time" class="cond-time-end min-w-0 max-w-full box-border bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" value="' + esc(end) + '">' +
                 '</div>';
         } else if (propDef.type === 'day_checkboxes') {
             html += '<div class="cond-days mt-1"></div>';
         } else if (propDef.type === 'scene_select') {
-            html += '<select class="cond-scene border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"></select>';
+            html += '<select class="cond-scene w-full sm:w-auto max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"></select>';
         }
         detailWrap.innerHTML = html;
         if (propDef.type === 'day_checkboxes') {
@@ -1431,18 +1431,18 @@
             catOptions += '<option value="' + k + '"' + sel + '>' + esc(c.label) + '</option>';
         });
         var html =
-            '<div class="flex gap-2 items-center">' +
+            '<div class="flex gap-2 items-start sm:items-center">' +
             dragHandleHtml() +
-            '<div class="flex gap-2 items-center flex-wrap flex-1">' +
-            '<select class="act-cat border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" onchange="window._onActCatChange(\'' + id + '\')">' +
+            '<div class="flex gap-2 items-center flex-wrap flex-1 min-w-0">' +
+            '<select class="act-cat w-full sm:w-auto max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" onchange="window._onActCatChange(\'' + id + '\')">' +
             catOptions + '</select>' +
-            '<div class="act-entity-wrap"></div>' +
-            '<div class="act-type-wrap"></div>' +
+            '<div class="act-entity-wrap w-full sm:w-auto min-w-0 empty:hidden"></div>' +
+            '<div class="act-type-wrap w-full sm:w-auto min-w-0 empty:hidden"></div>' +
             '</div>' +
-            '<button onclick="window._removeAction(\'' + id + '\')" class="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Remove action"><i class="fas fa-times"></i></button>' +
+            '<button onclick="window._removeAction(\'' + id + '\')" class="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors shrink-0" title="Remove action"><i class="fas fa-times"></i></button>' +
             '</div>' +
-            '<div class="pl-7 mt-2">' +
-            '<div class="act-extra-wrap"></div>' +
+            '<div class="pl-0 sm:pl-7 mt-2">' +
+            '<div class="act-extra-wrap min-w-0"></div>' +
             '</div>';
         row.innerHTML = html;
         container.appendChild(row);
@@ -1472,13 +1472,13 @@
         }
         if (cat === 'log') {
             var lval = data && data.message ? data.message : '';
-            typeWrap.innerHTML = '<input type="text" class="act-log-message border border-gray-300 rounded-lg px-3 py-2 text-sm flex-1 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" placeholder="Log message..." value="' + esc(lval) + '">';
+            typeWrap.innerHTML = '<input type="text" class="act-log-message w-full sm:w-auto border border-gray-300 rounded-lg px-3 py-2 text-sm flex-1 min-w-0 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" placeholder="Log message..." value="' + esc(lval) + '">';
             return;
         }
         if (catDef.targetCategory) {
             var items = targets[catDef.targetCategory] || [];
             var key = (catDef.targetCategory === 'motion_sensors' || catDef.targetCategory === 'door_sensors') ? 'mac' : 'id';
-            var html = '<select class="act-entity border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" onchange="window._onActTypeChange(\'' + id + '\')">';
+            var html = '<select class="act-entity w-full sm:w-auto max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" onchange="window._onActTypeChange(\'' + id + '\')">';
             html += '<option value="">Select ' + esc(catDef.label.toLowerCase()) + '...</option>';
             items.forEach(function(item) {
                 var sel = (restored && String(restored._entity) === String(item[key])) ? ' selected' : '';
@@ -1489,7 +1489,7 @@
         }
         var actionTypes = ACTION_TYPES[cat];
         if (actionTypes) {
-            var thtml = '<select class="act-type border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" onchange="window._onActTypeChange(\'' + id + '\')">';
+            var thtml = '<select class="act-type w-full sm:w-auto max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" onchange="window._onActTypeChange(\'' + id + '\')">';
             thtml += '<option value="">Select action...</option>';
             actionTypes.forEach(function(a) {
                 var sel = (restored && restored._action === a.value) ? ' selected' : '';
@@ -1522,7 +1522,7 @@
                     val = data.brightness !== undefined ? data.brightness : '';
                     force = data.force || false;
                 }
-                extraWrap.innerHTML = '<div class="flex items-center gap-3 mt-2">' +
+                extraWrap.innerHTML = '<div class="flex items-center gap-3 flex-wrap mt-2">' +
                     '<label class="text-sm text-gray-600">Brightness:</label>' +
                     '<input type="number" class="act-brightness border border-gray-300 rounded-lg px-3 py-2 text-sm w-20 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" min="0" max="100" value="' + esc(val) + '">' +
                     '<span class="text-sm text-gray-500">%</span>' +
@@ -1532,16 +1532,16 @@
             } else if (action === 'color_temp') {
                 var ctval = '';
                 if (data && data.type === 'set_light_color') ctval = data.ct !== undefined ? data.ct : '';
-                extraWrap.innerHTML = '<div class="flex items-center gap-3 mt-2">' +
+                extraWrap.innerHTML = '<div class="flex items-center gap-3 flex-wrap mt-2">' +
                     '<label class="text-sm text-gray-600">Color Temp:</label>' +
                     '<input type="number" class="act-ct border border-gray-300 rounded-lg px-3 py-2 text-sm w-24 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" min="153" max="500" value="' + esc(ctval) + '">' +
                     '<span class="text-sm text-gray-500">K</span></div>';
             } else if (action === 'scene') {
                 var sval = '';
                 if (data && data.type === 'call_scene') sval = data.scene_id || '';
-                extraWrap.innerHTML = '<div class="flex items-center gap-3 mt-2">' +
+                extraWrap.innerHTML = '<div class="flex items-center gap-3 flex-wrap mt-2">' +
                     '<label class="text-sm text-gray-600">Scene:</label>' +
-                    '<select class="act-scene border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"></select></div>';
+                    '<select class="act-scene w-full sm:w-auto max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"></select></div>';
                 var sel = extraWrap.querySelector('.act-scene');
                 if (sel) {
                     var entityEl = row.querySelector('.act-entity');
@@ -1551,9 +1551,9 @@
             } else if (action === 'alert') {
                 var aVal = 'breathe';
                 if (data && data.type === 'alert' && data.alert_action) aVal = data.alert_action;
-                extraWrap.innerHTML = '<div class="flex items-center gap-3 mt-2">' +
+                extraWrap.innerHTML = '<div class="flex items-center gap-3 flex-wrap mt-2">' +
                     '<label class="text-sm text-gray-600">Alert:</label>' +
-                    '<select class="act-alert-action border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500">' +
+                    '<select class="act-alert-action w-full sm:w-auto max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500">' +
                     '<option value="breathe"' + (aVal === 'breathe' ? ' selected' : '') + '>Breathe (flash ~15s)</option>' +
                     '</select></div>';
             } else if (action === 'signaling') {
@@ -1578,7 +1578,7 @@
                 var numCls = 'border border-gray-300 rounded-lg px-2 py-2 text-sm w-24 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500';
                 function colorRowHtml(idx, c) {
                     var lbl = (idx === 0) ? 'Color:' : ('Color ' + (idx + 1) + ':');
-                    return '<div class="act-signal-color flex items-center gap-2" data-color-idx="' + idx + '">' +
+                    return '<div class="act-signal-color flex items-center gap-2 flex-wrap" data-color-idx="' + idx + '">' +
                         '<span class="text-sm text-gray-600">' + lbl + '</span>' +
                         '<label class="text-xs text-gray-500">x</label>' +
                         '<input type="number" class="act-sig-x ' + numCls + '" min="0" max="1" step="0.001" value="' + esc(c.x) + '">' +
@@ -1589,7 +1589,7 @@
                 extraWrap.innerHTML =
                     '<div class="flex items-center gap-3 mt-2 flex-wrap">' +
                     '<label class="text-sm text-gray-600">Signal:</label>' +
-                    '<select class="act-signal border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500">' + sigOpts + '</select>' +
+                    '<select class="act-signal w-full sm:w-auto max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500">' + sigOpts + '</select>' +
                     '<label class="text-sm text-gray-600">Duration:</label>' +
                     '<input type="number" class="act-signal-duration border border-gray-300 rounded-lg px-3 py-2 text-sm w-28 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" min="1000" max="65534000" step="1000" value="' + esc(durVal) + '">' +
                     '<span class="text-sm text-gray-500">ms</span>' +
@@ -1773,7 +1773,7 @@
             if (rootMode !== 'and' && rootMode !== 'or' && rootMode !== 'not') rootMode = 'and';
             conditionsHtml =
                 '<div class="p-3 border-b border-gray-100">' +
-                '<div class="flex items-center justify-between mb-2">' +
+                '<div class="flex items-center justify-between gap-2 flex-wrap mb-2">' +
                 '<div class="flex items-center gap-2">' +
                 '<span class="badge-soft condition-badge">CONDITIONS</span>' +
                 '</div>' +
@@ -1802,15 +1802,15 @@
         card.innerHTML =
             '<div class="branch-header" onclick="window._toggleBranch(\'' + id + '\')">' +
             dragHandleHtml() +
-            '<span class="' + badge.cls + ' badge-soft">' + badge.label + '</span>' +
-            '<span class="branch-summary text-xs text-gray-500 flex-1 truncate">0 actions</span>' +
-            '<button class="branch-remove p-1 text-red-400 hover:text-red-600 hover:bg-red-50 rounded relative z-10" onclick="event.stopPropagation(); window._removeBranch(\'' + id + '\')" title="Remove branch"><i class="fas fa-times"></i></button>' +
-            '<i class="fas fa-chevron-down chevron text-xs"></i>' +
+            '<span class="' + badge.cls + ' badge-soft shrink-0">' + badge.label + '</span>' +
+            '<span class="branch-summary text-xs text-gray-500 flex-1 min-w-0 truncate">0 actions</span>' +
+            '<button class="branch-remove p-1 text-red-400 hover:text-red-600 hover:bg-red-50 rounded relative z-10 shrink-0" onclick="event.stopPropagation(); window._removeBranch(\'' + id + '\')" title="Remove branch"><i class="fas fa-times"></i></button>' +
+            '<i class="fas fa-chevron-down chevron text-xs shrink-0"></i>' +
             '</div>' +
             '<div class="branch-body">' +
             conditionsHtml +
             '<div class="p-3">' +
-            '<div class="flex items-center justify-between mb-2">' +
+            '<div class="flex items-center justify-between gap-2 flex-wrap mb-2">' +
             '<div class="flex items-center">' +
             '<span class="badge-soft action-badge">ACTIONS</span>' +
             '</div>' +
@@ -1990,26 +1990,26 @@
             var totalActions = branches.reduce(function(n, b) { return n + ((b.actions || []).length); }, 0);
             var totalConds = branches.reduce(function(n, b) { return n + ((b.conditions || []).length); }, 0);
             var lastUsed = r.last_fired ? formatTime(r.last_fired) : 'Never';
-            var cardClass = 'rule-card bg-white rounded-xl shadow-sm border border-gray-200 p-5 ' + (r.enabled ? '' : 'opacity-60');
+            var cardClass = 'rule-card bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-5 ' + (r.enabled ? '' : 'opacity-60');
             var badgeClass = r.enabled ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-500';
             return '<div class="' + cardClass + '" data-rule-id="' + esc(r.id) + '">' +
-                '<div class="flex items-center justify-between">' +
+                '<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-0">' +
                 '<div class="flex-1 min-w-0">' +
-                '<div class="flex items-center gap-3 mb-1">' +
-                '<h3 class="font-semibold text-gray-900 truncate">' + esc(r.name) + '</h3>' +
-                '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ' + badgeClass + '">' + (r.enabled ? 'Enabled' : 'Disabled') + '</span>' +
+                '<div class="flex items-center gap-2 sm:gap-3 mb-1 flex-wrap">' +
+                '<h3 class="font-semibold text-gray-900 truncate min-w-0">' + esc(r.name) + '</h3>' +
+                '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium shrink-0 ' + badgeClass + '">' + (r.enabled ? 'Enabled' : 'Disabled') + '</span>' +
                 '</div>' +
-                '<div class="text-xs text-gray-500 mt-1">' + trigSummaries + '</div>' +
-                '<div class="flex items-center gap-4 text-sm text-gray-500 mt-2 flex-wrap">' +
+                '<div class="text-xs text-gray-500 mt-1 break-words">' + trigSummaries + '</div>' +
+                '<div class="flex items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-gray-500 mt-2 flex-wrap">' +
                 '<span><i class="fas fa-shield-halved text-indigo-400 mr-1"></i>' + totalConds + ' condition(s)</span>' +
                 '<span><i class="fas fa-play-circle text-emerald-400 mr-1"></i>' + totalActions + ' action(s)</span>' +
                 '<span class="text-xs text-gray-400">Last: ' + esc(lastUsed) + '</span>' +
                 '</div></div>' +
-                '<div class="flex items-center gap-2 ml-4 flex-shrink-0">' +
+                '<div class="flex items-center gap-2 flex-wrap sm:flex-nowrap sm:ml-4 flex-shrink-0 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-gray-100">' +
                 '<button onclick="window._testRule(\'' + r.id + '\')" class="px-2.5 py-1 text-xs bg-gray-100 text-gray-600 rounded-md hover:bg-gray-200 transition-colors" title="Test conditions and matched branch actions"><i class="fas fa-play mr-1"></i>Test</button>' +
                 '<button onclick="window._editRule(\'' + r.id + '\')" class="px-2.5 py-1 text-xs bg-gray-100 text-gray-600 rounded-md hover:bg-gray-200 transition-colors" title="Edit"><i class="fas fa-edit mr-1"></i>Edit</button>' +
                 '<button onclick="window._deleteRule(\'' + r.id + '\')" class="px-2.5 py-1 text-xs bg-red-50 text-red-600 rounded-md hover:bg-red-100 transition-colors" title="Delete"><i class="fas fa-trash"></i></button>' +
-                '<label class="toggle-switch ml-1"><input type="checkbox" ' + (r.enabled ? 'checked' : '') + ' onchange="window._toggleRule(\'' + r.id + '\')"><span class="toggle-slider"></span></label>' +
+                '<label class="toggle-switch ml-auto sm:ml-1"><input type="checkbox" ' + (r.enabled ? 'checked' : '') + ' onchange="window._toggleRule(\'' + r.id + '\')"><span class="toggle-slider"></span></label>' +
                 '</div></div></div>';
         }).join('');
     }
