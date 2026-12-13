@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any, Dict, Optional
 
 from .models import Condition
+from .sun import get_sunset_minutes
 
 logger = logging.getLogger(__name__)
 
@@ -216,6 +217,30 @@ class ConditionEvaluator:
         else:
             # Wraps around midnight (e.g., 22:00 to 06:00)
             return current_time >= start or current_time <= end
+
+    def _eval_after_sunset(self, condition: Condition, event_data=None) -> bool:
+        sunset_minutes = get_sunset_minutes(self._hue_state_manager)
+        if sunset_minutes is None:
+            return False
+        try:
+            offset = int(condition.value or 0)
+        except (TypeError, ValueError):
+            offset = 0
+        now = datetime.now()
+        now_minutes = now.hour * 60 + now.minute
+        return now_minutes >= (sunset_minutes + offset)
+
+    def _eval_before_sunset(self, condition: Condition, event_data=None) -> bool:
+        sunset_minutes = get_sunset_minutes(self._hue_state_manager)
+        if sunset_minutes is None:
+            return False
+        try:
+            offset = int(condition.value or 0)
+        except (TypeError, ValueError):
+            offset = 0
+        now = datetime.now()
+        now_minutes = now.hour * 60 + now.minute
+        return now_minutes < (sunset_minutes + offset)
 
     def _eval_day_of_week(self, condition: Condition, event_data=None) -> bool:
         days = condition.value

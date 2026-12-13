@@ -11,6 +11,7 @@ from .models import AutomationRule, Branch, Trigger
 from .conditions import ConditionEvaluator
 from .actions import ActionExecutor
 from .storage import AutomationStorage
+from .sun import get_sunset_minutes, resolve_sunset_minute
 
 logger = logging.getLogger(__name__)
 
@@ -19,10 +20,11 @@ class AutomationEngine:
     """Evaluates and executes automation rules based on incoming events."""
 
     def __init__(self, storage: AutomationStorage, evaluator: ConditionEvaluator,
-                 executor: ActionExecutor):
+                 executor: ActionExecutor, hue_state_manager=None):
         self._storage = storage
         self._evaluator = evaluator
         self._executor = executor
+        self._hue_state_manager = hue_state_manager
         self._lock = threading.RLock()
         self._processing_event = False  # Prevent re-entrant processing
         self._cooldown_until: Dict[str, float] = {}  # rule_id -> monotonic deadline
@@ -190,7 +192,32 @@ class AutomationEngine:
                 if not matched:
                     return False
 
-        cfg = trigger.config
+        cfg = trigger.config or {}
+
+        # sunset: always evaluate against today's Hue Bridge sunset time (even when cfg is empty)
+        if event_type == 'sunset':
+            now = datetime.now()
+            trigger_days = cfg.get('trigger_days')
+            if trigger_days:
+                day_names = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+                today = day_names[now.weekday()]
+                requested = [d.strip().lower() for d in str(trigger_days).split(',') if d.strip()]
+                if requested and today not in requested:
+                    return False
+
+            sunset_minutes = get_sunset_minutes(self._hue_state_manager)
+            if sunset_minutes is None:
+                return False
+
+            try:
+                offset_minutes = int(cfg.get('offset_minutes', 0) or 0)
+            except (TypeError, ValueError):
+                offset_minutes = 0
+
+            target_minute = resolve_sunset_minute(sunset_minutes, offset_minutes)
+            now_minutes = now.hour * 60 + now.minute
+            return now_minutes == target_minute
+
         if not cfg:
             return True
 

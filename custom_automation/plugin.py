@@ -18,6 +18,7 @@ from .conditions import ConditionEvaluator
 from .actions import ActionExecutor
 from .engine import AutomationEngine
 from .triggers import EventTriggerManager
+from .sun import get_sun_status, parse_sunset_offset
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +147,7 @@ class CustomAutomationPlugin:
             storage=self._storage,
             evaluator=self._evaluator,
             executor=self._executor,
+            hue_state_manager=hue_state_manager,
         )
         self._triggers = EventTriggerManager(
             engine=self._engine,
@@ -302,9 +304,55 @@ class CustomAutomationPlugin:
 
         if not isinstance(triggers, list) or not triggers:
             return 'triggers must be a non-empty array'
+        sun_status_cache = None
+
+        def _require_sun_configured(kind_label: str) -> Optional[str]:
+            nonlocal sun_status_cache
+            if sun_status_cache is None:
+                sun_status_cache = get_sun_status(max_age_seconds=15)
+            if not sun_status_cache.get('configured'):
+                return (
+                    f'{kind_label} requires Home Location to be configured on your Hue Bridge '
+                    f'(set it in the Philips Hue app)'
+                )
+            return None
+
         for i, t in enumerate(triggers):
             if not isinstance(t, dict) or not t.get('type'):
                 return f'triggers[{i}] requires a type'
+            if t.get('type') == 'sunset':
+                sun_err = _require_sun_configured('Sunset trigger')
+                if sun_err:
+                    return sun_err
+                t_cfg = t.get('config') if isinstance(t.get('config'), dict) else {}
+                raw_offset = t_cfg.get('offset_minutes', t.get('offset_minutes', 0))
+                try:
+                    parse_sunset_offset(raw_offset, f'triggers[{i}].offset_minutes')
+                except ValueError as exc:
+                    return str(exc)
+
+        def _validate_conditions(cond_list: Any, path_prefix: str) -> Optional[str]:
+            if cond_list is None:
+                return None
+            if not isinstance(cond_list, list):
+                return f'{path_prefix} must be an array'
+            for c_idx, cond in enumerate(cond_list):
+                if not isinstance(cond, dict):
+                    return f'{path_prefix}[{c_idx}] must be an object'
+                ctype = str(cond.get('type', '') or '')
+                if ctype in ('after_sunset', 'before_sunset'):
+                    sun_err = _require_sun_configured('Sunset condition')
+                    if sun_err:
+                        return sun_err
+                    try:
+                        parse_sunset_offset(cond.get('value', 0), f'{path_prefix}[{c_idx}].value')
+                    except ValueError as exc:
+                        return str(exc)
+                if cond.get('conditions'):
+                    nested_err = _validate_conditions(cond.get('conditions'), f'{path_prefix}[{c_idx}].conditions')
+                    if nested_err:
+                        return nested_err
+            return None
 
         if not isinstance(branches, list) or not branches:
             return 'branches must be a non-empty array'
@@ -317,6 +365,9 @@ class CustomAutomationPlugin:
             mode = str(b.get('condition_mode', 'and') or 'and')
             if mode not in ('and', 'or', 'not'):
                 return f'branches[{i}].condition_mode must be and, or, or not'
+            cond_err = _validate_conditions(b.get('conditions'), f'branches[{i}].conditions')
+            if cond_err:
+                return cond_err
             actions = b.get('actions')
             if not isinstance(actions, list) or not actions:
                 return f'branches[{i}] must include at least one action'
@@ -504,6 +555,8 @@ class CustomAutomationPlugin:
                 })
         except Exception:
             pass
+
+        targets['sun_status'] = get_sun_status(max_age_seconds=15)
 
         return jsonify(targets)
 

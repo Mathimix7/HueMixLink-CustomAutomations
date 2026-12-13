@@ -35,6 +35,15 @@
                 { key: 'trigger_days', label: 'Days', type: 'day_checkboxes' },
             ],
         },
+        sunset: {
+            label: 'Sunset', group: 'System Events', showTarget: false,
+            requiresSun: true,
+            defaultDays: 'monday,tuesday,wednesday,thursday,friday,saturday,sunday',
+            extraFields: [
+                { key: 'offset_minutes', label: 'Sunset timing', type: 'sunset_offset' },
+                { key: 'trigger_days', label: 'Days', type: 'day_checkboxes' },
+            ],
+        },
         startup: {
             label: 'System startup', group: 'System Events', showTarget: false,
         },
@@ -49,6 +58,7 @@
         ]},
         { group: 'System Events', items: [
             { value: 'time_of_day', label: 'Time of day' },
+            { value: 'sunset', label: 'Sunset', requiresSun: true },
             { value: 'startup', label: 'System startup' },
         ]},
     ];
@@ -62,6 +72,7 @@
         zone:   { label: 'Zone',   targetCategory: 'zones' },
         door:   { label: 'Door',   targetCategory: 'door_sensors', skipProperty: true },
         time:   { label: 'Time',   targetCategory: null, skipProperty: true },
+        sunset: { label: 'Sunset', targetCategory: null, skipProperty: true, requiresSun: true },
         day:    { label: 'Day',    targetCategory: null, skipProperty: true },
     };
 
@@ -93,6 +104,9 @@
         },
         time: {
             range: { label: 'Range', type: 'time_range' },
+        },
+        sunset: {
+            relation: { label: 'Sunset', type: 'sunset_condition' },
         },
         day: {
             days: { label: 'Days', type: 'day_checkboxes' },
@@ -146,6 +160,7 @@
 
     var rules = [];
     var targets = {};
+    var sunStatus = { configured: false, available: false, sunset_time: null, day_type: null, reason: null };
     var editingRuleId = null;
     var deletingRuleId = null;
     var _trigCounter = 0;
@@ -229,11 +244,128 @@
     function loadTargets() {
         return fetch('/plugins/automations/api/available_targets')
             .then(function(res) { return res.json(); })
-            .then(function(data) { targets = data; })
+            .then(function(data) {
+                targets = data || {};
+                var s = targets.sun_status || {};
+                sunStatus = {
+                    configured: Boolean(s.configured),
+                    available: Boolean(s.available),
+                    sunset_time: s.sunset_time || null,
+                    day_type: s.day_type || null,
+                    reason: s.reason || null,
+                };
+            })
             .catch(function() {
                 targets = { lights: [], rooms: [], zones: [], motion_sensors: [], door_sensors: [], scenes: [] };
             });
     }
+
+    function hhmmToMinutes(timeStr) {
+        if (typeof timeStr !== 'string' || !/^\d{2}:\d{2}$/.test(timeStr)) return null;
+        var p = timeStr.split(':');
+        var h = parseInt(p[0], 10), m = parseInt(p[1], 10);
+        if (isNaN(h) || isNaN(m) || h < 0 || h > 23 || m < 0 || m > 59) return null;
+        return h * 60 + m;
+    }
+
+    function minutesToHhmm(totalMinutes) {
+        var wrapped = ((totalMinutes % 1440) + 1440) % 1440;
+        var h = Math.floor(wrapped / 60);
+        var m = wrapped % 60;
+        return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m;
+    }
+
+    function formatSunsetOffsetSummary(offsetMinutes, includeResolved) {
+        var off = parseInt(offsetMinutes, 10) || 0;
+        var label = off === 0 ? 'At sunset' : (off < 0 ? 'Sunset - ' + Math.abs(off) + 'm' : 'Sunset + ' + off + 'm');
+        if (includeResolved && sunStatus.available && sunStatus.sunset_time) {
+            var base = hhmmToMinutes(sunStatus.sunset_time);
+            if (base !== null) {
+                label += ' · ' + minutesToHhmm(base + off);
+            }
+        }
+        return label;
+    }
+
+    function buildSunsetOffsetControlsHtml(offsetMinutes, ringColor) {
+        var off = parseInt(offsetMinutes, 10) || 0;
+        var dir = off < 0 ? 'before' : (off > 0 ? 'after' : 'at');
+        var mins = off === 0 ? 30 : Math.min(180, Math.max(1, Math.abs(off)));
+        var ring = ringColor || 'amber';
+        return '<div class="sunset-offset-box space-y-1.5">' +
+            '<div class="flex items-center gap-2 flex-wrap">' +
+            '<select class="sunset-dir border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-' + ring + '-500 focus:border-' + ring + '-500" onchange="window._onSunsetOffsetChange(this)">' +
+            '<option value="at"' + (dir === 'at' ? ' selected' : '') + '>At sunset</option>' +
+            '<option value="before"' + (dir === 'before' ? ' selected' : '') + '>Before sunset (-)</option>' +
+            '<option value="after"' + (dir === 'after' ? ' selected' : '') + '>After sunset (+)</option>' +
+            '</select>' +
+            '<div class="sunset-mins-wrap flex items-center gap-1.5' + (dir === 'at' ? ' hidden' : '') + '">' +
+            '<input type="number" class="sunset-mins border border-gray-300 rounded-lg px-3 py-2 text-sm w-24 focus:ring-2 focus:ring-' + ring + '-500 focus:border-' + ring + '-500" min="1" max="180" step="1" value="' + esc(mins) + '" oninput="window._onSunsetOffsetChange(this)">' +
+            '<span class="text-sm text-gray-500">min</span>' +
+            '</div>' +
+            '</div>' +
+            '<p class="sunset-preview text-xs"></p>' +
+            '</div>';
+    }
+
+    function readSunsetOffsetFromBox(box) {
+        if (!box) return 0;
+        var dirEl = box.querySelector('.sunset-dir');
+        var dir = dirEl ? dirEl.value : 'at';
+        if (dir === 'at') return 0;
+        var minsEl = box.querySelector('.sunset-mins');
+        var raw = minsEl ? parseInt(minsEl.value, 10) : NaN;
+        if (isNaN(raw) || raw < 1 || raw > 180) return null;
+        return dir === 'before' ? -raw : raw;
+    }
+
+    function refreshSunsetPreview(box, modePrefix) {
+        if (!box) return;
+        var dirEl = box.querySelector('.sunset-dir');
+        var wrap = box.querySelector('.sunset-mins-wrap');
+        if (dirEl && wrap) {
+            wrap.classList.toggle('hidden', dirEl.value === 'at');
+        }
+        var preview = box.querySelector('.sunset-preview');
+        if (!preview) return;
+        if (!sunStatus.configured) {
+            preview.className = 'sunset-preview text-xs text-amber-700 font-medium';
+            preview.textContent = sunStatus.reason || 'Home Location is not configured on your Hue Bridge (configure it in the Philips Hue app).';
+            return;
+        }
+        if (!sunStatus.available || !sunStatus.sunset_time) {
+            preview.className = 'sunset-preview text-xs text-amber-700 font-medium';
+            preview.textContent = sunStatus.reason || "Today's sunset time is currently unavailable.";
+            return;
+        }
+        var off = readSunsetOffsetFromBox(box);
+        if (off === null) {
+            preview.className = 'sunset-preview text-xs text-amber-700 font-medium';
+            preview.textContent = "Today's sunset: " + sunStatus.sunset_time + ' (enter an offset between 1 and 180 minutes)';
+            return;
+        }
+        var base = hhmmToMinutes(sunStatus.sunset_time);
+        var resolved = base !== null ? minutesToHhmm(base + off) : sunStatus.sunset_time;
+        var prefix = modePrefix || 'Triggers at';
+        preview.className = 'sunset-preview text-xs text-gray-600';
+        preview.textContent = off === 0
+            ? ("Today's sunset: " + sunStatus.sunset_time)
+            : ("Today's sunset: " + sunStatus.sunset_time + ' → ' + prefix + ' ' + resolved);
+    }
+
+    window._onSunsetOffsetChange = function(el) {
+        if (!el || !el.closest) return;
+        var box = el.closest('.sunset-offset-box');
+        if (!box) return;
+        var condRow = box.closest('.condition-item');
+        if (condRow) {
+            var relSel = condRow.querySelector('.cond-sunset-rel');
+            var rel = relSel ? relSel.value : 'after_sunset';
+            refreshSunsetPreview(box, rel === 'before_sunset' ? 'Before' : 'After');
+        } else {
+            refreshSunsetPreview(box, 'triggers at');
+        }
+    };
 
     function populateSceneSelect(sel, selectedValue, filterGroupId) {
         var cur = sel.value || selectedValue || '';
@@ -288,7 +420,10 @@
             html += '<optgroup label="' + esc(g.group) + '">';
             g.items.forEach(function(it) {
                 var sel = (selected === it.value) ? ' selected' : '';
-                html += '<option value="' + it.value + '"' + sel + '>' + esc(it.label) + '</option>';
+                var unavailable = it.requiresSun && !sunStatus.configured && selected !== it.value;
+                var dis = unavailable ? ' disabled' : '';
+                var lbl = unavailable ? (it.label + ' (Hue Home Location required)') : it.label;
+                html += '<option value="' + it.value + '"' + sel + dis + '>' + esc(lbl) + '</option>';
             });
             html += '</optgroup>';
         });
@@ -342,6 +477,9 @@
                 } else if (f.type === 'time') {
                     var val = (cfg[f.key] || (data && data[f.key]) || f.defaultValue || '07:00');
                     html += '<div class="min-w-0 overflow-hidden"><input type="time" class="trig-extra trig-extra-' + f.key + ' w-full min-w-0 max-w-full box-border bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-amber-500 focus:border-amber-500" data-key="' + f.key + '" value="' + esc(val) + '"></div>';
+                } else if (f.type === 'sunset_offset') {
+                    var offVal = cfg[f.key] != null ? cfg[f.key] : (data && data[f.key] != null ? data[f.key] : 0);
+                    html += buildSunsetOffsetControlsHtml(offVal, 'amber');
                 } else if (f.type === 'day_checkboxes') {
                     html += '<div class="trig-days mt-1"></div>';
                 }
@@ -440,8 +578,13 @@
         cfg.innerHTML = buildTriggerConfigHtml(type, null);
         var targetSel = cfg.querySelector('.trig-target');
         if (targetSel) fillTriggerTarget(targetSel, type, '');
+        var sunsetBox = cfg.querySelector('.sunset-offset-box');
+        if (sunsetBox) refreshSunsetPreview(sunsetBox, 'triggers at');
         var days = cfg.querySelector('.trig-days');
-        if (days) renderDayCheckboxesInto(days, 'monday,tuesday,wednesday,thursday,friday', 'amber');
+        if (days) {
+            var defaultDays = (TRIGGER_DEFS[type] && TRIGGER_DEFS[type].defaultDays) || 'monday,tuesday,wednesday,thursday,friday';
+            renderDayCheckboxesInto(days, defaultDays, 'amber');
+        }
     };
 
     window._removeTrigger = function(id) {
@@ -853,11 +996,13 @@
             cfg.innerHTML = buildTriggerConfigHtml(type, data);
             var targetSel = cfg.querySelector('.trig-target');
             if (targetSel) fillTriggerTarget(targetSel, type, data && data.target_id);
+            var sunsetBox = cfg.querySelector('.sunset-offset-box');
+            if (sunsetBox) refreshSunsetPreview(sunsetBox, 'triggers at');
             var days = cfg.querySelector('.trig-days');
             if (days) {
                 var dayVal = '';
                 if (data) dayVal = (data.config && data.config.trigger_days) || data.trigger_days || '';
-                if (!dayVal) dayVal = 'monday,tuesday,wednesday,thursday,friday';
+                if (!dayVal) dayVal = (TRIGGER_DEFS[type] && TRIGGER_DEFS[type].defaultDays) || 'monday,tuesday,wednesday,thursday,friday';
                 renderDayCheckboxesInto(days, dayVal, 'amber');
             }
         } else {
@@ -901,6 +1046,9 @@
                 if (f.type === 'select' || f.type === 'time') {
                     var el = cfgEl.querySelector('.trig-extra-' + f.key);
                     if (el) result.config[f.key] = el.value;
+                } else if (f.type === 'sunset_offset') {
+                    var sbox = cfgEl.querySelector('.sunset-offset-box');
+                    result.config[f.key] = readSunsetOffsetFromBox(sbox);
                 } else if (f.type === 'day_checkboxes') {
                     var dcb = cfgEl.querySelectorAll('.trig-days .day-cb');
                     var days = [];
@@ -947,6 +1095,10 @@
             result._category = 'time';
             result._property = 'range';
             result._propValue = (cond.start || '07:00') + '|' + (cond.end || '23:00');
+        } else if (t === 'after_sunset' || t === 'before_sunset') {
+            result._category = 'sunset';
+            result._property = 'relation';
+            result._propValue = t + '|' + (cond.value !== undefined && cond.value !== null ? cond.value : 0);
         } else if (t === 'day_of_week') {
             result._category = 'day';
             result._property = 'days';
@@ -987,7 +1139,10 @@
         Object.keys(COND_CATEGORIES).forEach(function(k) {
             var c = COND_CATEGORIES[k];
             var sel = (restored && restored._category === k) ? ' selected' : '';
-            catOptions += '<option value="' + k + '"' + sel + '>' + esc(c.label) + '</option>';
+            var unavailable = c.requiresSun && !sunStatus.configured && !(restored && restored._category === k);
+            var dis = unavailable ? ' disabled' : '';
+            var lbl = unavailable ? (c.label + ' (Hue Home Location required)') : c.label;
+            catOptions += '<option value="' + k + '"' + sel + dis + '>' + esc(lbl) + '</option>';
         });
         var html =
             '<div class="flex gap-2 items-start sm:items-center">' +
@@ -1253,12 +1408,29 @@
                 '<span class="text-sm text-gray-500">to</span>' +
                 '<input type="time" class="cond-time-end min-w-0 max-w-full box-border bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" value="' + esc(end) + '">' +
                 '</div>';
+        } else if (propDef.type === 'sunset_condition') {
+            var sparts = restoredPropValue.split('|');
+            var rel = sparts[0] === 'before_sunset' ? 'before_sunset' : 'after_sunset';
+            var soff = sparts[1] !== undefined && sparts[1] !== '' ? parseInt(sparts[1], 10) : 0;
+            html += '<div class="space-y-2">' +
+                '<select class="cond-sunset-rel w-full sm:w-auto max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" onchange="window._onSunsetOffsetChange(this.parentElement.querySelector(\'.sunset-dir\'))">' +
+                '<option value="after_sunset"' + (rel === 'after_sunset' ? ' selected' : '') + '>is after sunset</option>' +
+                '<option value="before_sunset"' + (rel === 'before_sunset' ? ' selected' : '') + '>is before sunset</option>' +
+                '</select>' +
+                buildSunsetOffsetControlsHtml(soff, 'indigo') +
+                '</div>';
         } else if (propDef.type === 'day_checkboxes') {
             html += '<div class="cond-days mt-1"></div>';
         } else if (propDef.type === 'scene_select') {
             html += '<select class="cond-scene w-full sm:w-auto max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"></select>';
         }
         detailWrap.innerHTML = html;
+        if (propDef.type === 'sunset_condition') {
+            var sbox2 = detailWrap.querySelector('.sunset-offset-box');
+            var relSel2 = detailWrap.querySelector('.cond-sunset-rel');
+            var rel2 = relSel2 ? relSel2.value : 'after_sunset';
+            if (sbox2) refreshSunsetPreview(sbox2, rel2 === 'before_sunset' ? 'Before' : 'After');
+        }
         if (propDef.type === 'day_checkboxes') {
             renderDayCheckboxesInto(detailWrap.querySelector('.cond-days'), restoredPropValue || 'monday,tuesday,wednesday,thursday,friday', 'indigo');
         }
@@ -1314,6 +1486,11 @@
             cond.type = 'time_range';
             cond.start = startEl ? startEl.value : '07:00';
             cond.end = endEl ? endEl.value : '23:00';
+        } else if (cat === 'sunset') {
+            var relEl = el.querySelector('.cond-sunset-rel');
+            var sbox3 = el.querySelector('.sunset-offset-box');
+            cond.type = (relEl && relEl.value === 'before_sunset') ? 'before_sunset' : 'after_sunset';
+            cond.value = readSunsetOffsetFromBox(sbox3);
         } else if (cat === 'day') {
             var cbs = el.querySelectorAll('.day-cb');
             var days = [];
@@ -1963,6 +2140,9 @@
         var eb = [];
         var cfg = t.config || t;
         if (cfg.door_action) eb.push(cfg.door_action);
+        if (t.type === 'sunset') {
+            eb.push(formatSunsetOffsetSummary(cfg.offset_minutes, true));
+        }
         if (cfg.trigger_time) eb.push('@ ' + cfg.trigger_time);
         if (cfg.trigger_days) eb.push(cfg.trigger_days);
         var extra = eb.length ? ' (' + esc(eb.join(', ')) + ')' : '';
@@ -2017,20 +2197,22 @@
     // ===== MODAL / SAVE =====
 
     window._openCreateModal = function() {
-        editingRuleId = null;
-        document.getElementById('modal-title').textContent = 'Create New Rule';
-        document.getElementById('rule-name').value = '';
-        document.getElementById('rule-enabled').checked = true;
-        document.getElementById('rule-cooldown').value = '0.1';
-        document.getElementById('triggers-list').innerHTML = '';
-        document.getElementById('branches-list').innerHTML = '';
-        _trigCounter = 0; _branchCounter = 0; _condCounter = 0; _actCounter = 0;
-        addTriggerRow(null);
-        addBranchRow('if', null);
-        updateTriggerEmpty();
-        updateBranchControls();
-        setModalDefaults();
-        document.getElementById('rule-modal').classList.remove('hidden');
+        loadTargets().then(function() {
+            editingRuleId = null;
+            document.getElementById('modal-title').textContent = 'Create New Rule';
+            document.getElementById('rule-name').value = '';
+            document.getElementById('rule-enabled').checked = true;
+            document.getElementById('rule-cooldown').value = '0.1';
+            document.getElementById('triggers-list').innerHTML = '';
+            document.getElementById('branches-list').innerHTML = '';
+            _trigCounter = 0; _branchCounter = 0; _condCounter = 0; _actCounter = 0;
+            addTriggerRow(null);
+            addBranchRow('if', null);
+            updateTriggerEmpty();
+            updateBranchControls();
+            setModalDefaults();
+            document.getElementById('rule-modal').classList.remove('hidden');
+        });
     };
 
     window.closeModal = function() {
@@ -2042,27 +2224,29 @@
         var rule = null;
         rules.forEach(function(r) { if (r.id === id) rule = r; });
         if (!rule) return;
-        editingRuleId = id;
-        document.getElementById('modal-title').textContent = 'Edit Rule';
-        document.getElementById('rule-name').value = rule.name || '';
-        document.getElementById('rule-enabled').checked = rule.enabled;
-        document.getElementById('rule-cooldown').value = String(rule.cooldown_seconds || 0);
-        document.getElementById('triggers-list').innerHTML = '';
-        document.getElementById('branches-list').innerHTML = '';
-        _trigCounter = 0; _branchCounter = 0; _condCounter = 0; _actCounter = 0;
+        loadTargets().then(function() {
+            editingRuleId = id;
+            document.getElementById('modal-title').textContent = 'Edit Rule';
+            document.getElementById('rule-name').value = rule.name || '';
+            document.getElementById('rule-enabled').checked = rule.enabled;
+            document.getElementById('rule-cooldown').value = String(rule.cooldown_seconds || 0);
+            document.getElementById('triggers-list').innerHTML = '';
+            document.getElementById('branches-list').innerHTML = '';
+            _trigCounter = 0; _branchCounter = 0; _condCounter = 0; _actCounter = 0;
 
-        var triggers = rule.triggers || [];
-        if (!triggers.length) addTriggerRow(null);
-        else triggers.forEach(function(t) { addTriggerRow(t); });
+            var triggers = rule.triggers || [];
+            if (!triggers.length) addTriggerRow(null);
+            else triggers.forEach(function(t) { addTriggerRow(t); });
 
-        var branches = rule.branches || [];
-        if (!branches.length) addBranchRow('if', null);
-        else branches.forEach(function(b) { addBranchRow(b.kind || 'if', b); });
+            var branches = rule.branches || [];
+            if (!branches.length) addBranchRow('if', null);
+            else branches.forEach(function(b) { addBranchRow(b.kind || 'if', b); });
 
-        updateTriggerEmpty();
-        updateBranchControls();
-        setModalDefaults();
-        document.getElementById('rule-modal').classList.remove('hidden');
+            updateTriggerEmpty();
+            updateBranchControls();
+            setModalDefaults();
+            document.getElementById('rule-modal').classList.remove('hidden');
+        });
     };
 
     window._saveRule = function() { window.saveRule(); };
@@ -2083,12 +2267,47 @@
                 showToast('Validation', 'Please select a target for trigger ' + (i + 1) + '.', 'error');
                 return;
             }
+            if (triggers[i].type === 'sunset') {
+                if (!sunStatus.configured) {
+                    showToast('Validation', sunStatus.reason || 'Configure Home Location in the Philips Hue app to use Sunset triggers.', 'error');
+                    return;
+                }
+                var trigOff = triggers[i].config ? triggers[i].config.offset_minutes : 0;
+                if (trigOff === null || isNaN(trigOff) || trigOff < -180 || trigOff > 180) {
+                    showToast('Validation', 'Sunset offset for trigger ' + (i + 1) + ' must be between 1 and 180 minutes.', 'error');
+                    return;
+                }
+            }
+        }
+
+        function validateSunsetConditions(conds) {
+            for (var ci = 0; ci < (conds || []).length; ci++) {
+                var c = conds[ci];
+                if (c.type === 'after_sunset' || c.type === 'before_sunset') {
+                    if (!sunStatus.configured) {
+                        return sunStatus.reason || 'Configure Home Location in the Philips Hue app to use Sunset conditions.';
+                    }
+                    if (c.value === null || isNaN(c.value) || c.value < -180 || c.value > 180) {
+                        return 'Sunset condition offset must be between 1 and 180 minutes.';
+                    }
+                }
+                if (c.conditions && c.conditions.length) {
+                    var nestedErr = validateSunsetConditions(c.conditions);
+                    if (nestedErr) return nestedErr;
+                }
+            }
+            return null;
         }
 
         var branches = collectBranches();
         if (!branches.length) { showToast('Validation', 'Please add at least one branch.', 'error'); return; }
         if (branches[0].kind !== 'if') { showToast('Validation', 'First branch must be IF.', 'error'); return; }
         for (var j = 0; j < branches.length; j++) {
+            var sunCondErr = validateSunsetConditions(branches[j].conditions);
+            if (sunCondErr) {
+                showToast('Validation', sunCondErr, 'error');
+                return;
+            }
             if (!branches[j].actions.length) {
                 showToast('Validation', 'Branch ' + (j + 1) + ' needs at least one action.', 'error');
                 return;

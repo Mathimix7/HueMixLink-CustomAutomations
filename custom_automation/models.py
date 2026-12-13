@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 @dataclass
 class Trigger:
     """Defines when an automation rule should be evaluated."""
-    type: str  # light_state_change, room_state_change, motion_detected, door_event, time_of_day, startup
+    type: str  # light_state_change, room_state_change, motion_detected, door_event, time_of_day, sunset, startup
     target_id: Optional[str] = None  # light_id, room_id, sensor_mac
     target_type: Optional[str] = None  # light, room, zone, motion, door
     attributes: List[str] = field(default_factory=list)  # on, brightness, scene, color
@@ -18,7 +18,8 @@ class Trigger:
     #   wanted_state: 'on'/'off' for light/room state change
     #   door_action: 'opened'/'closed' for door_event
     #   trigger_time: 'HH:MM' for time_of_day
-    #   trigger_days: 'monday,tuesday,...' for time_of_day
+    #   offset_minutes: int (-180..180) for sunset
+    #   trigger_days: 'monday,tuesday,...' for time_of_day / sunset
 
     def to_dict(self) -> Dict[str, Any]:
         d: Dict[str, Any] = {

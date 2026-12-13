@@ -195,4 +195,8 @@ class EventTriggerManager:
                     self._engine.handle_event('time_of_day', {})
                 except Exception as e:
                     logger.error(f"Error in time_of_day scheduler: {e}")
+                try:
+                    self._engine.handle_event('sunset', {})
+                except Exception as e:
+                    logger.error(f"Error in sunset scheduler: {e}")
             _time.sleep(1)
