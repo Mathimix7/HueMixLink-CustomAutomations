@@ -18,7 +18,7 @@ from .conditions import ConditionEvaluator
 from .actions import ActionExecutor
 from .engine import AutomationEngine
 from .triggers import EventTriggerManager
-from .sun import get_sun_status, parse_sunset_offset
+from .sun import get_sun_status, parse_hhmm_minutes, parse_sunset_offset
 
 logger = logging.getLogger(__name__)
 
@@ -348,6 +348,27 @@ class CustomAutomationPlugin:
                         parse_sunset_offset(cond.get('value', 0), f'{path_prefix}[{c_idx}].value')
                     except ValueError as exc:
                         return str(exc)
+                elif ctype == 'time_range':
+                    for side in ('start', 'end'):
+                        raw_type = cond.get(f'{side}_type')
+                        side_type = 'fixed' if raw_type in (None, '') else str(raw_type).strip().lower()
+                        if side_type not in ('fixed', 'sunset'):
+                            return f'{path_prefix}[{c_idx}].{side}_type must be "fixed" or "sunset"'
+                        if side_type == 'sunset':
+                            sun_err = _require_sun_configured('Sunset time range')
+                            if sun_err:
+                                return sun_err
+                            try:
+                                parse_sunset_offset(
+                                    cond.get(f'{side}_offset_minutes', 0),
+                                    f'{path_prefix}[{c_idx}].{side}_offset_minutes',
+                                )
+                            except ValueError as exc:
+                                return str(exc)
+                        else:
+                            raw_t = cond.get(side)
+                            if raw_t not in (None, '') and parse_hhmm_minutes(raw_t) is None:
+                                return f'{path_prefix}[{c_idx}].{side} must be in HH:MM format'
                 if cond.get('conditions'):
                     nested_err = _validate_conditions(cond.get('conditions'), f'{path_prefix}[{c_idx}].conditions')
                     if nested_err:

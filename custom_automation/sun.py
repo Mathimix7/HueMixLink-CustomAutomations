@@ -106,3 +106,19 @@ def parse_sunset_offset(raw_value: Any, field_label: str = 'offset_minutes') -> 
 def resolve_sunset_minute(sunset_minutes: int, offset_minutes: int) -> int:
     """Resolve sunset trigger clock minute (wrapped modulo 1440)."""
     return (int(sunset_minutes) + int(offset_minutes)) % 1440
+
+
+def parse_hhmm_minutes(raw_time: Any) -> Optional[int]:
+    """Parse an 'HH:MM' 24-hour clock string into minutes since midnight (0..1439)."""
+    if not isinstance(raw_time, str):
+        return None
+    parts = raw_time.strip().split(':')
+    if len(parts) != 2 or len(parts[0]) != 2 or len(parts[1]) != 2:
+        return None
+    if not (parts[0].isdigit() and parts[1].isdigit()):
+        return None
+    hour = int(parts[0])
+    minute = int(parts[1])
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        return None
+    return hour * 60 + minute

@@ -287,7 +287,7 @@
         return label;
     }
 
-    function buildSunsetOffsetControlsHtml(offsetMinutes, ringColor) {
+    function buildSunsetOffsetControlsHtml(offsetMinutes, ringColor, hidePreview) {
         var off = parseInt(offsetMinutes, 10) || 0;
         var dir = off < 0 ? 'before' : (off > 0 ? 'after' : 'at');
         var mins = off === 0 ? 30 : Math.min(180, Math.max(1, Math.abs(off)));
@@ -304,9 +304,108 @@
             '<span class="text-sm text-gray-500">min</span>' +
             '</div>' +
             '</div>' +
-            '<p class="sunset-preview text-xs"></p>' +
+            (hidePreview ? '' : '<p class="sunset-preview text-xs"></p>') +
             '</div>';
     }
+
+    function buildTimeRangeEndpointHtml(side, label, ep) {
+        var mode = (ep && ep.type === 'sunset') ? 'sunset' : 'fixed';
+        var timeVal = (ep && ep.time) || (side === 'start' ? '07:00' : '23:00');
+        var offVal = (ep && ep.offset != null) ? ep.offset : 0;
+        var sunUnavailable = !sunStatus.configured && mode !== 'sunset';
+        return '<div class="tr-endpoint tr-endpoint-' + side + ' flex flex-col sm:flex-row sm:items-center gap-2" data-side="' + side + '">' +
+            '<span class="text-xs font-medium text-gray-500 sm:w-10 shrink-0">' + esc(label) + '</span>' +
+            '<select class="tr-mode w-full sm:w-auto max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" onchange="window._onTimeRangeChange(this)">' +
+            '<option value="fixed"' + (mode === 'fixed' ? ' selected' : '') + '>Fixed time</option>' +
+            '<option value="sunset"' + (mode === 'sunset' ? ' selected' : '') + (sunUnavailable ? ' disabled' : '') + '>' +
+                (sunUnavailable ? 'Sunset (Hue Home Location required)' : 'Sunset') +
+            '</option>' +
+            '</select>' +
+            '<div class="tr-fixed-wrap' + (mode === 'sunset' ? ' hidden' : '') + '">' +
+            '<input type="time" class="cond-time-' + side + ' min-w-0 max-w-full box-border bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" value="' + esc(timeVal) + '" oninput="window._onTimeRangeChange(this)">' +
+            '</div>' +
+            '<div class="tr-sunset-wrap' + (mode === 'sunset' ? '' : ' hidden') + '">' +
+            buildSunsetOffsetControlsHtml(offVal, 'indigo', true) +
+            '</div>' +
+            '</div>';
+    }
+
+    function formatDurationMinutes(totalMinutes) {
+        var h = Math.floor(totalMinutes / 60);
+        var m = totalMinutes % 60;
+        if (h === 0) return m + 'm';
+        return h + 'h ' + (m < 10 ? '0' : '') + m + 'm';
+    }
+
+    function refreshTimeRangePreview(rangeWrap) {
+        if (!rangeWrap) return;
+        var preview = rangeWrap.querySelector('.tr-preview');
+        if (!preview) return;
+
+        function readSide(side) {
+            var ep = rangeWrap.querySelector('.tr-endpoint-' + side);
+            if (!ep) return { mode: 'fixed', minutes: null, error: null };
+            var modeEl = ep.querySelector('.tr-mode');
+            var mode = modeEl ? modeEl.value : 'fixed';
+            var fixedWrap = ep.querySelector('.tr-fixed-wrap');
+            var sunWrap = ep.querySelector('.tr-sunset-wrap');
+            if (fixedWrap) fixedWrap.classList.toggle('hidden', mode === 'sunset');
+            if (sunWrap) sunWrap.classList.toggle('hidden', mode !== 'sunset');
+
+            if (mode === 'sunset') {
+                var box = ep.querySelector('.sunset-offset-box');
+                var dirEl = box ? box.querySelector('.sunset-dir') : null;
+                var minsWrap = box ? box.querySelector('.sunset-mins-wrap') : null;
+                if (dirEl && minsWrap) minsWrap.classList.toggle('hidden', dirEl.value === 'at');
+                if (!sunStatus.configured) {
+                    return { mode: 'sunset', minutes: null, error: sunStatus.reason || 'Home Location is not configured on your Hue Bridge (configure it in the Philips Hue app).' };
+                }
+                if (!sunStatus.available || !sunStatus.sunset_time) {
+                    return { mode: 'sunset', minutes: null, error: sunStatus.reason || "Today's sunset time is currently unavailable." };
+                }
+                var off = readSunsetOffsetFromBox(box);
+                if (off === null) {
+                    return { mode: 'sunset', minutes: null, error: "Today's sunset: " + sunStatus.sunset_time + ' (enter an offset between 1 and 180 minutes)' };
+                }
+                var base = hhmmToMinutes(sunStatus.sunset_time);
+                if (base === null) return { mode: 'sunset', minutes: null, error: "Today's sunset time is currently unavailable." };
+                var resolved = ((base + off) % 1440 + 1440) % 1440;
+                return { mode: 'sunset', minutes: resolved, error: null };
+            }
+
+            var timeEl = ep.querySelector('.cond-time-' + side);
+            var mins = timeEl ? hhmmToMinutes(timeEl.value) : null;
+            return { mode: 'fixed', minutes: mins, error: mins === null ? 'Enter valid start and end times (HH:MM).' : null };
+        }
+
+        var s = readSide('start');
+        var e = readSide('end');
+        var usesSunset = s.mode === 'sunset' || e.mode === 'sunset';
+
+        if (s.error || e.error) {
+            preview.className = 'tr-preview text-xs text-amber-700 font-medium';
+            preview.textContent = s.error || e.error;
+            return;
+        }
+
+        var overnight = s.minutes > e.minutes;
+        var dur = overnight ? (1440 - s.minutes + e.minutes) : (e.minutes - s.minutes);
+        var prefix = usesSunset ? 'Today: ' : 'Window: ';
+        var rangeText = minutesToHhmm(s.minutes) + ' → ' + minutesToHhmm(e.minutes);
+        var detail = overnight
+            ? (' (overnight · ' + formatDurationMinutes(dur) + ')')
+            : (' (' + formatDurationMinutes(dur) + ')');
+        var sunSuffix = usesSunset && sunStatus.sunset_time ? (" · Sunset " + sunStatus.sunset_time) : '';
+
+        preview.className = 'tr-preview text-xs text-gray-600';
+        preview.textContent = prefix + rangeText + detail + sunSuffix;
+    }
+
+    window._onTimeRangeChange = function(el) {
+        if (!el || !el.closest) return;
+        var rangeWrap = el.closest('.cond-time-range');
+        if (rangeWrap) refreshTimeRangePreview(rangeWrap);
+    };
 
     function readSunsetOffsetFromBox(box) {
         if (!box) return 0;
@@ -357,6 +456,11 @@
         if (!el || !el.closest) return;
         var box = el.closest('.sunset-offset-box');
         if (!box) return;
+        var rangeWrap = box.closest('.cond-time-range');
+        if (rangeWrap) {
+            refreshTimeRangePreview(rangeWrap);
+            return;
+        }
         var condRow = box.closest('.condition-item');
         if (condRow) {
             var relSel = condRow.querySelector('.cond-sunset-rel');
@@ -1095,6 +1199,18 @@
             result._category = 'time';
             result._property = 'range';
             result._propValue = (cond.start || '07:00') + '|' + (cond.end || '23:00');
+            result._timeRange = {
+                start: {
+                    type: cond.start_type === 'sunset' ? 'sunset' : 'fixed',
+                    time: cond.start || '07:00',
+                    offset: cond.start_offset_minutes != null ? parseInt(cond.start_offset_minutes, 10) || 0 : 0,
+                },
+                end: {
+                    type: cond.end_type === 'sunset' ? 'sunset' : 'fixed',
+                    time: cond.end || '23:00',
+                    offset: cond.end_offset_minutes != null ? parseInt(cond.end_offset_minutes, 10) || 0 : 0,
+                },
+            };
         } else if (t === 'after_sunset' || t === 'before_sunset') {
             result._category = 'sunset';
             result._property = 'relation';
@@ -1400,13 +1516,14 @@
                 '<input type="number" class="cond-comp-val border border-gray-300 rounded-lg px-3 py-2 text-sm w-24 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" min="0" max="100" value="' + esc(val) + '">' +
                 '<span class="text-sm text-gray-500">%</span></div>';
         } else if (propDef.type === 'time_range') {
-            var tparts = restoredPropValue.split('|');
-            var start = tparts[0] || '07:00';
-            var end = tparts[1] || '23:00';
-            html += '<div class="flex items-center gap-2 flex-wrap">' +
-                '<input type="time" class="cond-time-start min-w-0 max-w-full box-border bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" value="' + esc(start) + '">' +
-                '<span class="text-sm text-gray-500">to</span>' +
-                '<input type="time" class="cond-time-end min-w-0 max-w-full box-border bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" value="' + esc(end) + '">' +
+            var tr = (restored && restored._timeRange) || {
+                start: { type: 'fixed', time: '07:00', offset: 0 },
+                end: { type: 'fixed', time: '23:00', offset: 0 },
+            };
+            html += '<div class="cond-time-range space-y-2">' +
+                buildTimeRangeEndpointHtml('start', 'From', tr.start) +
+                buildTimeRangeEndpointHtml('end', 'To', tr.end) +
+                '<p class="tr-preview text-xs"></p>' +
                 '</div>';
         } else if (propDef.type === 'sunset_condition') {
             var sparts = restoredPropValue.split('|');
@@ -1425,6 +1542,10 @@
             html += '<select class="cond-scene w-full sm:w-auto max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"></select>';
         }
         detailWrap.innerHTML = html;
+        if (propDef.type === 'time_range') {
+            var rangeWrap2 = detailWrap.querySelector('.cond-time-range');
+            if (rangeWrap2) refreshTimeRangePreview(rangeWrap2);
+        }
         if (propDef.type === 'sunset_condition') {
             var sbox2 = detailWrap.querySelector('.sunset-offset-box');
             var relSel2 = detailWrap.querySelector('.cond-sunset-rel');
@@ -1481,11 +1602,25 @@
             var dv = dval ? dval.value : 'open';
             cond.type = dv === 'open' ? 'door_is_open' : 'door_is_closed';
         } else if (cat === 'time') {
-            var startEl = el.querySelector('.cond-time-start');
-            var endEl = el.querySelector('.cond-time-end');
             cond.type = 'time_range';
-            cond.start = startEl ? startEl.value : '07:00';
-            cond.end = endEl ? endEl.value : '23:00';
+            var startEp = el.querySelector('.tr-endpoint-start');
+            var endEp = el.querySelector('.tr-endpoint-end');
+            var startMode = startEp && startEp.querySelector('.tr-mode') ? startEp.querySelector('.tr-mode').value : 'fixed';
+            var endMode = endEp && endEp.querySelector('.tr-mode') ? endEp.querySelector('.tr-mode').value : 'fixed';
+            if (startMode === 'sunset') {
+                cond.start_type = 'sunset';
+                cond.start_offset_minutes = readSunsetOffsetFromBox(startEp.querySelector('.sunset-offset-box'));
+            } else {
+                var startEl = el.querySelector('.cond-time-start');
+                cond.start = startEl ? startEl.value : '07:00';
+            }
+            if (endMode === 'sunset') {
+                cond.end_type = 'sunset';
+                cond.end_offset_minutes = readSunsetOffsetFromBox(endEp.querySelector('.sunset-offset-box'));
+            } else {
+                var endEl = el.querySelector('.cond-time-end');
+                cond.end = endEl ? endEl.value : '23:00';
+            }
         } else if (cat === 'sunset') {
             var relEl = el.querySelector('.cond-sunset-rel');
             var sbox3 = el.querySelector('.sunset-offset-box');
@@ -2289,6 +2424,24 @@
                     }
                     if (c.value === null || isNaN(c.value) || c.value < -180 || c.value > 180) {
                         return 'Sunset condition offset must be between 1 and 180 minutes.';
+                    }
+                } else if (c.type === 'time_range') {
+                    var sides = [
+                        { type: c.start_type, offset: c.start_offset_minutes, time: c.start, label: 'start' },
+                        { type: c.end_type, offset: c.end_offset_minutes, time: c.end, label: 'end' },
+                    ];
+                    for (var si = 0; si < sides.length; si++) {
+                        var s = sides[si];
+                        if (s.type === 'sunset') {
+                            if (!sunStatus.configured) {
+                                return sunStatus.reason || 'Configure Home Location in the Philips Hue app to use Sunset time ranges.';
+                            }
+                            if (s.offset === null || isNaN(s.offset) || s.offset < -180 || s.offset > 180) {
+                                return 'Time range ' + s.label + ' sunset offset must be between 1 and 180 minutes.';
+                            }
+                        } else if (hhmmToMinutes(s.time) === null) {
+                            return 'Time range ' + s.label + ' time must be in HH:MM format.';
+                        }
                     }
                 }
                 if (c.conditions && c.conditions.length) {

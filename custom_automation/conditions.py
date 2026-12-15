@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any, Dict, Optional
 
 from .models import Condition
-from .sun import get_sunset_minutes
+from .sun import get_sunset_minutes, parse_hhmm_minutes, resolve_sunset_minute
 
 logger = logging.getLogger(__name__)
 
@@ -208,15 +208,43 @@ class ConditionEvaluator:
         return True  # Unknown sensor treated as closed
 
     def _eval_time_range(self, condition: Condition, event_data=None) -> bool:
-        now = datetime.now()
-        current_time = now.strftime("%H:%M")
-        start = condition.start or "00:00"
-        end = condition.end or "23:59"
-        if start <= end:
-            return start <= current_time <= end
+        start_type = str(getattr(condition, 'start_type', None) or 'fixed').strip().lower()
+        end_type = str(getattr(condition, 'end_type', None) or 'fixed').strip().lower()
+
+        sunset_minutes: Optional[int] = None
+        if start_type == 'sunset' or end_type == 'sunset':
+            sunset_minutes = get_sunset_minutes(self._hue_state_manager)
+            if sunset_minutes is None:
+                return False
+
+        if start_type == 'sunset':
+            try:
+                start_offset = int(getattr(condition, 'start_offset_minutes', 0) or 0)
+            except (TypeError, ValueError):
+                start_offset = 0
+            start_min = resolve_sunset_minute(sunset_minutes, start_offset)
         else:
-            # Wraps around midnight (e.g., 22:00 to 06:00)
-            return current_time >= start or current_time <= end
+            start_min = parse_hhmm_minutes(condition.start or "00:00")
+            if start_min is None:
+                return False
+
+        if end_type == 'sunset':
+            try:
+                end_offset = int(getattr(condition, 'end_offset_minutes', 0) or 0)
+            except (TypeError, ValueError):
+                end_offset = 0
+            end_min = resolve_sunset_minute(sunset_minutes, end_offset)
+        else:
+            end_min = parse_hhmm_minutes(condition.end or "23:59")
+            if end_min is None:
+                return False
+
+        now = datetime.now()
+        now_min = now.hour * 60 + now.minute
+        if start_min <= end_min:
+            return start_min <= now_min <= end_min
+        # Wraps around midnight (e.g., Sunset to 02:00, or 22:00 to 06:00)
+        return now_min >= start_min or now_min <= end_min
 
     def _eval_after_sunset(self, condition: Condition, event_data=None) -> bool:
         sunset_minutes = get_sunset_minutes(self._hue_state_manager)

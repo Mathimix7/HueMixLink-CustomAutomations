@@ -63,6 +63,10 @@ class Condition:
     operator: Optional[str] = None  # >=, <=, >, <, ==
     start: Optional[str] = None  # for time_range: "HH:MM"
     end: Optional[str] = None  # for time_range: "HH:MM"
+    start_type: Optional[str] = None  # for time_range: 'fixed' | 'sunset'
+    start_offset_minutes: Optional[int] = None  # for time_range sunset start (-180..180)
+    end_type: Optional[str] = None  # for time_range: 'fixed' | 'sunset'
+    end_offset_minutes: Optional[int] = None  # for time_range sunset end (-180..180)
     scene_id: Optional[str] = None  # for scene_active
     conditions: List['Condition'] = field(default_factory=list)  # for and/or/not groups
 
@@ -80,6 +84,14 @@ class Condition:
             d['start'] = self.start
         if self.end is not None:
             d['end'] = self.end
+        if self.start_type is not None:
+            d['start_type'] = self.start_type
+        if self.start_offset_minutes is not None:
+            d['start_offset_minutes'] = self.start_offset_minutes
+        if self.end_type is not None:
+            d['end_type'] = self.end_type
+        if self.end_offset_minutes is not None:
+            d['end_offset_minutes'] = self.end_offset_minutes
         if self.scene_id is not None:
             d['scene_id'] = self.scene_id
         if self.conditions:
@@ -97,6 +109,10 @@ class Condition:
             operator=data.get('operator'),
             start=data.get('start'),
             end=data.get('end'),
+            start_type=data.get('start_type'),
+            start_offset_minutes=data.get('start_offset_minutes'),
+            end_type=data.get('end_type'),
+            end_offset_minutes=data.get('end_offset_minutes'),
             scene_id=data.get('scene_id'),
             conditions=sub,
         )
