@@ -60,6 +60,9 @@ class EventTriggerManager:
     def feed_motion_event(self, sensor_mac: str, action: int, light_level: Optional[int] = None,
                           battery_mv: Optional[int] = None) -> None:
         """Feed a motion event from the automation engine."""
+        if action != 10:  # ACT_MOTION_DETECTED (ignore ACT_SYNC=9, etc.)
+            return
+
         event_data = {
             'sensor_mac': sensor_mac,
             'action': 'motion_detected',
@@ -73,7 +76,9 @@ class EventTriggerManager:
                         battery_mv: Optional[int] = None) -> None:
         """Feed a door event from the automation engine."""
         action_map = {11: 'opened', 12: 'closed'}
-        action_str = action_map.get(action, f'unknown_{action}')
+        if action not in action_map:  # Ignore ACT_SYNC=9, etc.
+            return
+        action_str = action_map[action]
         trigger_type = f'door_{action_str}'
 
         event_data = {

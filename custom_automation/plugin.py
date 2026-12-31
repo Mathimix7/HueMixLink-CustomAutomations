@@ -57,6 +57,12 @@ class CustomAutomationPlugin:
         self._executor: Optional[ActionExecutor] = None
         self._engine: Optional[AutomationEngine] = None
         self._triggers: Optional[EventTriggerManager] = None
+        self._hooked_engine = None
+        self._orig_engine_motion = None
+        self._orig_engine_door = None
+        self._hooked_network_server = None
+        self._orig_set_motion_handler = None
+        self._orig_set_door_handler = None
 
     def register(self, app, context=None):
         self.context = context or self.context
@@ -84,6 +90,7 @@ class CustomAutomationPlugin:
             self._log(f'Legacy rule normalize failed: {e}')
 
     def stop(self, context=None):
+        self._restore_automation_events()
         if self._triggers:
             self._triggers.stop()
         self._log('Custom automations plugin stopped.')
@@ -155,10 +162,48 @@ class CustomAutomationPlugin:
             network_server=network_server,
         )
 
+    def _make_motion_wrapper(self, orig_handler):
+        if orig_handler is None or getattr(orig_handler, '_custom_automation_wrapped', False):
+            return orig_handler
+
+        def wrapped_motion(mac, action, light_level=None, battery_mv=None, *args, **kwargs):
+            orig_handler(mac, action, light_level, battery_mv, *args, **kwargs)
+            if self._triggers:
+                try:
+                    self._triggers.feed_motion_event(mac, action, light_level, battery_mv)
+                except Exception as e:
+                    self._log(f'Error feeding motion event to custom automations: {e}')
+
+        wrapped_motion._custom_automation_wrapped = True
+        wrapped_motion._custom_automation_orig = orig_handler
+        return wrapped_motion
+
+    def _make_door_wrapper(self, orig_handler):
+        if orig_handler is None or getattr(orig_handler, '_custom_automation_wrapped', False):
+            return orig_handler
+
+        def wrapped_door(mac, action, light_level=None, battery_mv=None, *args, **kwargs):
+            orig_handler(mac, action, light_level, battery_mv, *args, **kwargs)
+            if self._triggers:
+                try:
+                    self._triggers.feed_door_event(mac, action, light_level, battery_mv)
+                except Exception as e:
+                    self._log(f'Error feeding door event to custom automations: {e}')
+
+        wrapped_door._custom_automation_wrapped = True
+        wrapped_door._custom_automation_orig = orig_handler
+        return wrapped_door
+
     def _intercept_automation_events(self) -> None:
-        """Hook into the existing automation engine for motion/door events."""
+        """Hook into the existing automation engine and network server for motion/door events."""
         if not self.context:
             return
+
+        network_server = None
+        try:
+            network_server = self.context.require('network_server')
+        except Exception:
+            pass
 
         try:
             automation_service = self.context.require('automation_service')
@@ -168,21 +213,51 @@ class CustomAutomationPlugin:
                 orig_motion = engine.handle_motion_event
                 orig_door = engine.handle_door_event
 
-                def wrapped_motion(mac, action, light_level=None, battery_mv=None):
-                    orig_motion(mac, action, light_level, battery_mv)
-                    if self._triggers:
-                        self._triggers.feed_motion_event(mac, action, light_level, battery_mv)
-
-                def wrapped_door(mac, action, light_level=None, battery_mv=None):
-                    orig_door(mac, action, light_level, battery_mv)
-                    if self._triggers:
-                        self._triggers.feed_door_event(mac, action, light_level, battery_mv)
+                wrapped_motion = self._make_motion_wrapper(orig_motion)
+                wrapped_door = self._make_door_wrapper(orig_door)
 
                 engine.handle_motion_event = wrapped_motion
                 engine.handle_door_event = wrapped_door
+                self._hooked_engine = engine
+                self._orig_engine_motion = getattr(wrapped_motion, '_custom_automation_orig', orig_motion)
+                self._orig_engine_door = getattr(wrapped_door, '_custom_automation_orig', orig_door)
+
+                # Re-register on network_server because it holds a direct reference
+                # to the handler registered before plugins loaded.
+                if network_server:
+                    if hasattr(network_server, 'set_motion_event_handler'):
+                        network_server.set_motion_event_handler(wrapped_motion)
+                    if hasattr(network_server, 'set_door_event_handler'):
+                        network_server.set_door_event_handler(wrapped_door)
+
                 self._log('Intercepted automation engine event handlers')
         except Exception as e:
             self._log(f'Could not intercept automation engine: {e}')
+
+        # Also wrap network_server's handler setters so future engine reinitializations
+        # (e.g. delayed bridge connect or bridge config changes) stay intercepted.
+        if network_server:
+            try:
+                self._hooked_network_server = network_server
+                if hasattr(network_server, 'set_motion_event_handler'):
+                    orig_set_motion = network_server.set_motion_event_handler
+                    self._orig_set_motion_handler = orig_set_motion
+
+                    def wrapped_set_motion(handler):
+                        return orig_set_motion(self._make_motion_wrapper(handler))
+
+                    network_server.set_motion_event_handler = wrapped_set_motion
+
+                if hasattr(network_server, 'set_door_event_handler'):
+                    orig_set_door = network_server.set_door_event_handler
+                    self._orig_set_door_handler = orig_set_door
+
+                    def wrapped_set_door(handler):
+                        return orig_set_door(self._make_door_wrapper(handler))
+
+                    network_server.set_door_event_handler = wrapped_set_door
+            except Exception as e:
+                self._log(f'Could not wrap network server handler setters: {e}')
 
         # Also subscribe to plugin events
         try:
@@ -190,6 +265,36 @@ class CustomAutomationPlugin:
             self.context.subscribe('door_event', self._on_plugin_door_event)
         except Exception:
             pass
+
+    def _restore_automation_events(self) -> None:
+        """Restore original motion/door handlers when the plugin stops."""
+        if self._hooked_network_server:
+            ns = self._hooked_network_server
+            if self._orig_set_motion_handler:
+                ns.set_motion_event_handler = self._orig_set_motion_handler
+            if self._orig_set_door_handler:
+                ns.set_door_event_handler = self._orig_set_door_handler
+
+            current_motion = getattr(ns, '_motion_event_handler', None)
+            if getattr(current_motion, '_custom_automation_wrapped', False):
+                ns.set_motion_event_handler(getattr(current_motion, '_custom_automation_orig', None))
+
+            current_door = getattr(ns, '_door_event_handler', None)
+            if getattr(current_door, '_custom_automation_wrapped', False):
+                ns.set_door_event_handler(getattr(current_door, '_custom_automation_orig', None))
+
+            self._hooked_network_server = None
+            self._orig_set_motion_handler = None
+            self._orig_set_door_handler = None
+
+        if self._hooked_engine:
+            if self._orig_engine_motion is not None:
+                self._hooked_engine.handle_motion_event = self._orig_engine_motion
+            if self._orig_engine_door is not None:
+                self._hooked_engine.handle_door_event = self._orig_engine_door
+            self._hooked_engine = None
+            self._orig_engine_motion = None
+            self._orig_engine_door = None
 
     def _on_plugin_motion_event(self, event_name, payload, host=None):
         if self._triggers and payload:
