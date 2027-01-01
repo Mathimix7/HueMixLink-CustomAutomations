@@ -322,7 +322,10 @@ class CustomAutomationPlugin:
     # ===== REST API =====
 
     def api_list_rules(self):
-        rules = self._storage.list_rules()
+        rules = sorted(
+            self._storage.list_rules(),
+            key=lambda r: str(getattr(r, 'name', '') or '').casefold(),
+        )
         return jsonify({'rules': [r.to_dict() for r in rules]})
 
     def api_get_rule(self, rule_id):
@@ -681,6 +684,9 @@ class CustomAutomationPlugin:
                 })
         except Exception:
             pass
+
+        for key in ('rooms', 'zones', 'lights', 'scenes', 'motion_sensors', 'door_sensors'):
+            targets[key].sort(key=lambda item: str(item.get('name') or '').casefold())
 
         targets['sun_status'] = get_sun_status(max_age_seconds=15)
 

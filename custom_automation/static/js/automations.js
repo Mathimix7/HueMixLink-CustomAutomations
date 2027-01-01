@@ -174,6 +174,13 @@
 
     function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
     function formatTime(iso) { try { return new Date(iso).toLocaleString(); } catch(e) { return iso || ''; } }
+    function sortByName(items, fallbackKey) {
+        return (items || []).slice().sort(function(a, b) {
+            var an = String((a && (a.name || (fallbackKey && a[fallbackKey]))) || '');
+            var bn = String((b && (b.name || (fallbackKey && b[fallbackKey]))) || '');
+            return an.localeCompare(bn, undefined, { sensitivity: 'base' });
+        });
+    }
 
     function structuralSig(list) {
         return (list || []).map(function(r) {
@@ -474,7 +481,7 @@
     function populateSceneSelect(sel, selectedValue, filterGroupId) {
         var cur = sel.value || selectedValue || '';
         sel.innerHTML = '<option value="">Select scene...</option>';
-        (targets.scenes || []).forEach(function(s) {
+        sortByName(targets.scenes, 'id').forEach(function(s) {
             if (filterGroupId && s.room_id !== filterGroupId) return;
             var opt = document.createElement('option');
             opt.value = s.id;
@@ -612,13 +619,13 @@
                     ungrouped.push(item);
                 }
             });
-            var allGroups = (targets.rooms || []).concat(targets.zones || []);
+            var allGroups = sortByName((targets.rooms || []).concat(targets.zones || []), 'id');
             allGroups.forEach(function(g) {
                 var lights = roomGroups[g.id];
                 if (!lights || !lights.length) return;
                 var og = document.createElement('optgroup');
                 og.label = g.name || g.id;
-                lights.forEach(function(item) {
+                sortByName(lights, 'id').forEach(function(item) {
                     var opt = document.createElement('option');
                     opt.value = item.id;
                     opt.textContent = item.name || item.id;
@@ -630,7 +637,7 @@
             if (ungrouped.length) {
                 var og2 = document.createElement('optgroup');
                 og2.label = 'Other';
-                ungrouped.forEach(function(item) {
+                sortByName(ungrouped, 'id').forEach(function(item) {
                     var opt = document.createElement('option');
                     opt.value = item.id;
                     opt.textContent = item.name || item.id;
@@ -644,8 +651,8 @@
 
         cats.forEach(function(cat) {
             if (!cat) return;
-            var items = targets[cat] || [];
             var key = (cat === 'motion_sensors' || cat === 'door_sensors') ? 'mac' : 'id';
+            var items = sortByName(targets[cat], key);
             if (def.groupTargetByType && cats.length > 1) {
                 var og = document.createElement('optgroup');
                 og.label = cat === 'zones' ? 'Zones' : 'Rooms';
@@ -1232,8 +1239,8 @@
     function buildCondEntitySelect(id, cat, selectedValue) {
         var catDef = COND_CATEGORIES[cat];
         if (!catDef || !catDef.targetCategory) return '';
-        var items = targets[catDef.targetCategory] || [];
         var key = (catDef.targetCategory === 'motion_sensors' || catDef.targetCategory === 'door_sensors') ? 'mac' : 'id';
+        var items = sortByName(targets[catDef.targetCategory], key);
         var html = '<select class="cond-target w-full sm:w-auto max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" onchange="window._onCondEntityChange(\'' + id + '\')">';
         html += '<option value="">Select ' + esc(catDef.label.toLowerCase()) + '...</option>';
         items.forEach(function(item) {
@@ -1788,8 +1795,8 @@
             return;
         }
         if (catDef.targetCategory) {
-            var items = targets[catDef.targetCategory] || [];
             var key = (catDef.targetCategory === 'motion_sensors' || catDef.targetCategory === 'door_sensors') ? 'mac' : 'id';
+            var items = sortByName(targets[catDef.targetCategory], key);
             var html = '<select class="act-entity w-full sm:w-auto max-w-full min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" onchange="window._onActTypeChange(\'' + id + '\')">';
             html += '<option value="">Select ' + esc(catDef.label.toLowerCase()) + '...</option>';
             items.forEach(function(item) {
@@ -2296,7 +2303,7 @@
                 '<i class="fas fa-plus mr-2"></i>Create First Rule</button></div>';
             return;
         }
-        c.innerHTML = rules.map(function(r) {
+        c.innerHTML = sortByName(rules, 'id').map(function(r) {
             var triggers = r.triggers || [];
             var branches = r.branches || [];
             var trigSummaries = triggers.length
